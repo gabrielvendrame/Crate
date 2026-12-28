@@ -89,7 +89,10 @@ public struct LibraryFilter: Equatable, Sendable {
         let words = Self.normalize(text).split(separator: " ")
         guard !words.isEmpty else { return true }
         let haystack = Self.normalize(
-            [track.title, track.artist, track.album, track.youtubeID].joined(separator: " ")
+            // L'impronta di un file è una sfilza di lettere e cifre: cercando «ade» o «808»
+            // salterebbe fuori a caso.
+            [track.title, track.artist, track.album, track.isLocalFile ? "" : track.youtubeID]
+                .joined(separator: " ")
         )
         return words.allSatisfy { haystack.contains($0) }
     }

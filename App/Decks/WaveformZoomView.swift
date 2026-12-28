@@ -24,6 +24,8 @@ struct WaveformZoomView: NSViewRepresentable {
     /// La griglia delle battute, disegnata anch'essa dallo shader: deve restare inchiodata alla
     /// waveform mentre scorre, e un overlay SwiftUI a 20 Hz striscerebbe visibilmente.
     let beatgrid: Beatgrid?
+    /// Il loop in corso: lo disegna lo shader per lo stesso motivo della griglia.
+    let loop: DeckLoop?
     /// Il deck sta suonando: la vista si disegna da sé.
     let isRunning: Bool
     /// Sonda della posizione letta a ogni frame, leggibile da qualsiasi thread. `nil` quando non
@@ -56,6 +58,7 @@ struct WaveformZoomView: NSViewRepresentable {
             visibleSeconds: visibleSeconds,
             markers: markers,
             beatgrid: beatgrid,
+            loop: loop,
             livePosition: livePosition
         )
         context.coordinator.setRunning(isRunning)

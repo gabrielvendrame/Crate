@@ -38,10 +38,10 @@ struct ContentView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button("Aggiungi da YouTube", systemImage: "plus") {
+                Button("Aggiungi un brano", systemImage: "plus") {
                     model.isImportSheetPresented = true
                 }
-                .help("Aggiungi un brano da un link di YouTube (⌘N)")
+                .help("Aggiungi un brano da un link di YouTube o da un file audio (⌘N)")
             }
             // Solo dove un ispettore c'è: dentro una scaletta il pulsante non aveva niente da
             // aprire e restava lì a non fare nulla.
@@ -68,7 +68,9 @@ struct ContentView: View {
                 model.dismissArtworkChoice(for: first.track)
             } }
         )) { choice in
-            DiscogsPickerSheet(choice: choice)
+            // L'identità segue la traccia: senza, passando alla scelta successiva il foglio resta lo
+            // stesso e si tiene il link incollato per il disco di prima.
+            DiscogsPickerSheet(choice: choice).id(choice.id)
         }
         .sheet(isPresented: $model.isShortcutsSheetPresented) {
             ShortcutsSheet()
@@ -121,7 +123,7 @@ struct ContentView: View {
             ? ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
             : nil
 
-        var lines = ["Spariscono l'audio scaricato, la waveform, i cue point e le foto dell'etichetta."]
+        var lines = ["Spariscono l'audio in libreria, la waveform, i cue point e le foto dell'etichetta."]
         if model.pendingDeletion.count > 1 {
             lines.append(model.pendingDeletion.prefix(6).map(\.displayName).joined(separator: "\n"))
             if model.pendingDeletion.count > 6 {

@@ -32,6 +32,8 @@ final class WaveformRenderer: NSObject, MTKViewDelegate {
         var markerCount: UInt32
         var beatBins: Float
         var gridOffsetBins: Float
+        var loopStartBin: Float
+        var loopEndBin: Float
     }
 
     /// Quanti marker si caricano al massimo. I memory cue sono illimitati per progetto, ma su una
@@ -68,6 +70,7 @@ final class WaveformRenderer: NSObject, MTKViewDelegate {
     /// La griglia della traccia caricata. `nil` finché il tempo non è stato rilevato: lo shader
     /// riceve `beatBins` a zero e non disegna niente.
     private var beatgrid: Beatgrid?
+    private var loop: DeckLoop?
 
     private var binBuffer: MTLBuffer?
     private var uploadedKey: String?
@@ -109,6 +112,7 @@ final class WaveformRenderer: NSObject, MTKViewDelegate {
         visibleSeconds: Double,
         markers: [CueMarker] = [],
         beatgrid: Beatgrid? = nil,
+        loop: DeckLoop? = nil,
         livePosition: (@Sendable () -> Double)? = nil
     ) {
         if trackID != self.trackID || peaks == nil {
@@ -122,6 +126,7 @@ final class WaveformRenderer: NSObject, MTKViewDelegate {
         self.visibleSeconds = visibleSeconds
         self.markers = markers
         self.beatgrid = beatgrid
+        self.loop = loop
         self.livePosition = livePosition
     }
 
@@ -216,7 +221,10 @@ final class WaveformRenderer: NSObject, MTKViewDelegate {
             binCount: UInt32(uploadedBinCount),
             markerCount: UInt32(uploadedMarkerCount),
             beatBins: Float(beatBins),
-            gridOffsetBins: Float(gridOffsetBins)
+            gridOffsetBins: Float(gridOffsetBins),
+            // Senza loop inizio e fine coincidono, e lo shader non ha niente da colorare.
+            loopStartBin: Float((loop?.startSeconds ?? 0) * binsPerSecond),
+            loopEndBin: Float((loop?.endSeconds ?? 0) * binsPerSecond)
         )
     }
 

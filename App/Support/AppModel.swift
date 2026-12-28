@@ -58,6 +58,9 @@ final class AppModel {
     let deckA = DeckState(slot: .a)
     let deckB = DeckState(slot: .b)
 
+    /// Chi comanda il tempo fra i due, e se l'altro lo segue.
+    let sync: DeckSyncCoordinator
+
     /// Il deck su cui agiscono i tasti `1`–`8`. Due deck e una tastiera sola: senza un deck
     /// "attivo" le scorciatoie non saprebbero a chi parlare. Cambia caricando una traccia o
     /// toccando un controllo di quel deck, e si vede dalla barra accesa sul suo bordo.
@@ -243,6 +246,7 @@ final class AppModel {
     private var observers: [AnyDatabaseCancellable] = []
 
     init() {
+        sync = DeckSyncCoordinator(deckA: deckA, deckB: deckB)
         do {
             let paths = try LibraryPaths.standard()
             try paths.createDirectories()
@@ -294,6 +298,7 @@ final class AppModel {
         }
 
         applyQuantizeToDecks()
+        fillMissingKeys()
 
         keyMonitor = DeckKeyMonitor { [weak self] action, phase, isShifted in
             self?.handle(action, phase: phase, isShifted: isShifted)
@@ -408,6 +413,14 @@ final class AppModel {
             } catch {
                 transientError = "Non ho potuto salvare il BPM: \(error.localizedDescription)"
             }
+        }
+    }
+
+    func setKey(_ key: MusicalKey?, for track: Track) {
+        guard let tracks else { return }
+        Task {
+            do { try await tracks.updateKey(trackID: track.id, key: key) }
+            catch { transientError = "Non ho potuto salvare la chiave: \(Self.describe(error))" }
         }
     }
 
@@ -585,6 +598,22 @@ final class AppModel {
             // attraversare il brano a salti, e ogni ripetizione è un salto.
             guard phase == .down else { return }
             deck.jump(forward: forward)
+
+        case .toggleLoop:
+            guard phase == .down else { return }
+            deck.toggleLoop()
+
+        case .resizeLoop(let longer):
+            guard phase == .down else { return }
+            deck.resizeLoop(longer: longer)
+
+        case .toggleSync:
+            guard phase == .down else { return }
+            sync.toggleSync(deck)
+
+        case .makeMaster:
+            guard phase == .down else { return }
+            sync.makeMaster(deck)
         }
     }
 
@@ -645,6 +674,22 @@ final class AppModel {
                     continue
                 }
             }
+        }
+    }
+
+    /// Completa la tonalità dei brani analizzati quando ancora non si rilevava.
+    ///
+    /// **Da sé e all'avvio**, senza un comando da scoprire: è un dato che manca per colpa
+    /// dell'aggiornamento, non di chi usa l'app. Calcola solo quello — rifare l'analisi intera
+    /// riscriverebbe BPM e griglie corretti a mano. In fila, per la ragione scritta qui sopra.
+    /// Un brano su cui non si decide si riprova al prossimo avvio: è un secondo di lavoro.
+    private func fillMissingKeys() {
+        guard let analyzer, let tracks else { return }
+        Task(priority: .utility) {
+            let missing = ((try? await tracks.allTracks()) ?? []).filter {
+                $0.musicalKey == nil && $0.audioFilename != nil && $0.analysisState == .ready
+            }
+            for track in missing { _ = try? await analyzer.analyzeKey(track: track) }
         }
     }
 
@@ -728,6 +773,9 @@ final class AppModel {
     ///
     /// `showEvenIfSingle` serve al comando manuale: chiedendola apposta si vuole vedere cosa c'è,
     /// anche se è uno solo.
+    ///
+    /// Con **nessun risultato** il foglio si apre lo stesso, vuoto e col campo per il link, anche
+    /// dopo un import: è lì che la copertina manca, ed è lì che ha senso chiederla.
     func findArtwork(for track: Track, showEvenIfSingle: Bool) {
         guard let token = discogsToken?.read() else { return }
         guard !artworkSearchIDs.contains(track.id) else { return }
@@ -741,12 +789,6 @@ final class AppModel {
             do {
                 let client = DiscogsClient(token: token)
                 let releases = try await client.search(attempts: DiscogsQuery.attempts(for: track))
-                guard !releases.isEmpty else {
-                    if showEvenIfSingle {
-                        transientError = "Discogs non conosce «\(track.displayName)»."
-                    }
-                    return
-                }
                 if releases.count == 1, !showEvenIfSingle {
                     await applyArtwork(releases[0], to: track, chosenByHand: false)
                 } else {
@@ -800,6 +842,18 @@ final class AppModel {
             transientError = "Non ho potuto scaricare la copertina: \(Self.describe(error))"
         }
         save(track: updated)
+    }
+
+    /// Prende la copertina, e il nome dell'album, dalla pagina di Discogs incollata a mano.
+    ///
+    /// Gli errori si **lanciano** invece di finire nell'avviso: chi ha incollato il link sta
+    /// guardando quel campo, ed è lì accanto che va detto cosa non va, senza chiudergli il foglio.
+    func applyArtwork(fromLink text: String, to track: Track) async throws {
+        guard let token = discogsToken?.read() else { throw DiscogsError.missingToken }
+        guard let link = DiscogsLink(text) else { throw DiscogsError.unsupportedLink }
+        let release = try await DiscogsClient(token: token).release(for: link)
+        guard release.coverURL != nil else { throw DiscogsError.noCover }
+        await applyArtwork(release, to: track, chosenByHand: true)
     }
 
     func dismissArtworkChoice(for track: Track) {

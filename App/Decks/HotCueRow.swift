@@ -23,6 +23,7 @@ struct HotCueRow: View {
                 HStack(spacing: 8) {
                     hoveredNote
                     Spacer(minLength: 0)
+                    LoopControl(deck: deck)
                     BeatJumpControl(deck: deck)
                     zoomLabel
                 }
@@ -60,6 +61,7 @@ struct HotCueRow: View {
             if !isNarrow {
                 hoveredNote
                 Spacer(minLength: 0)
+                LoopControl(deck: deck)
                 BeatJumpControl(deck: deck)
                 zoomLabel
             }
@@ -71,6 +73,8 @@ struct HotCueRow: View {
         Text(String(format: "zoom %.0f s", deck.visibleSeconds))
             .font(.caption2)
             .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     /// La nota del pad sotto il puntatore, accanto alla riga.

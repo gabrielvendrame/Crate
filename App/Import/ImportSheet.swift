@@ -1,7 +1,8 @@
-import SwiftUI
 import DJKit
+import SwiftUI
+import UniformTypeIdentifiers
 
-/// Pannello di import: si incolla un link, si preme invio, il brano entra in coda.
+/// Pannello di import: si incolla un link o si sceglie un file, e il brano entra in coda.
 ///
 /// Resta aperto dopo l'aggiunta perché i link si incollano quasi sempre a raffica.
 struct ImportSheet: View {
@@ -26,16 +27,22 @@ struct ImportSheet: View {
         }
         .frame(width: 560)
         .frame(maxHeight: 520)
+        // Si può anche trascinare dal Finder, ovunque sul pannello.
+        .dropDestination(for: URL.self) { urls, _ in
+            let files = urls.filter(Self.isAudio)
+            files.forEach { queue?.enqueue(fileURL: $0) }
+            return !files.isEmpty
+        }
         .onAppear { isFieldFocused = true }
     }
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Aggiungi da YouTube")
+            Text("Aggiungi un brano")
                 .font(.headline)
 
             HStack(spacing: 8) {
-                TextField("Incolla un link…", text: $input)
+                TextField("Incolla un link di YouTube…", text: $input)
                     .textFieldStyle(.roundedBorder)
                     .focused($isFieldFocused)
                     .onSubmit(add)
@@ -52,6 +59,14 @@ struct ImportSheet: View {
                 Button("Aggiungi", action: add)
                     .keyboardShortcut(.defaultAction)
                     .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            HStack(spacing: 8) {
+                Button("Scegli un file audio…", systemImage: "folder", action: chooseFiles)
+                    .help("Carica uno o più mp3, o altri file audio, dal disco")
+                Text("In libreria entra una copia: l'originale resta dov'è.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Text("Il parametro di playlist nei link viene ignorato: viene importato solo il brano.")
@@ -84,6 +99,20 @@ struct ImportSheet: View {
                 .keyboardShortcut(.cancelAction)
         }
         .padding(12)
+    }
+
+    private func chooseFiles() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Aggiungi"
+        panel.message = "Scegli i brani da copiare in libreria."
+        guard panel.runModal() == .OK else { return }
+        panel.urls.forEach { queue?.enqueue(fileURL: $0) }
+    }
+
+    private static func isAudio(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .audio) ?? false
     }
 
     private func add() {
@@ -141,7 +170,8 @@ private struct ImportJobRow: View {
     private var stateText: String {
         switch job.state {
         case .queued: "In coda"
-        case .fetchingInfo: "Leggo il video…"
+        case .fetchingInfo:
+            if case .file = job.source { "Leggo il file…" } else { "Leggo il video…" }
         case .downloading: "Scarico…"
         case .converting: "Converto in ALAC…"
         case .importing: "Aggiungo alla libreria…"

@@ -36,6 +36,9 @@ struct WaveformUniforms {
     float beatBins;
     /// Posizione del primo downbeat, in bin.
     float gridOffsetBins;
+    /// Il loop in corso, in bin. Inizio e fine uguali quando non ce n'è.
+    float loopStartBin;
+    float loopEndBin;
 };
 
 /// Un marker di cue: `.x` è la posizione in bin, `.yzw` il colore.
@@ -116,6 +119,12 @@ constant float kBarGuideOpacity = 0.22;
 /// battute spariscono per prime, poi le misure. È lo stesso comportamento della griglia di
 /// rekordbox quando si allarga la vista.
 constant float kMinimumLineSpacing = 5.0;
+
+/// Il tratto in loop: velato sopra la waveform, pieno nella corsia della griglia, con i due bordi
+/// netti. Stessa terna di `WaveformPalette.loopRGB`.
+constant float3 kLoopColor = float3(0.20, 0.95, 0.80);
+constant float kLoopTint = 0.20;
+constant float kLoopLaneTint = 0.45;
 
 /// Distanza in pixel dalla linea di griglia più vicina, e a che battuta appartiene.
 struct GridHit {
@@ -221,6 +230,17 @@ fragment float4 waveformFragment(VertexOut in [[stage_in]],
                 color = mix(color, kBarLineColor, line * kBarGuideOpacity);
             }
         }
+    }
+
+    // Il loop sta sopra la waveform e sotto i marker: un cue dentro il loop deve restare leggibile.
+    if (uniforms.loopEndBin > uniforms.loopStartBin) {
+        float loopStartX = (uniforms.loopStartBin - uniforms.startBin) / binsPerPixel;
+        float loopEndX = (uniforms.loopEndBin - uniforms.startBin) / binsPerPixel;
+        if (pixelX >= loopStartX && pixelX < loopEndX) {
+            color = mix(color, kLoopColor, pixelY < laneHeight ? kLoopLaneTint : kLoopTint);
+        }
+        float edge = min(fabs(pixelX - loopStartX), fabs(pixelX - loopEndX));
+        color = mix(color, kLoopColor, 1.0 - smoothstep(1.0, 2.0, edge));
     }
 
     // I marker passano sopra la waveform, per tutta l'altezza. La testina invece è un overlay

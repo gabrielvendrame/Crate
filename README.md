@@ -34,14 +34,18 @@ stanno sul tuo disco e basta.
 - **Import da un link di YouTube.** Coda di download con progresso; un errore su un brano non
   blocca gli altri. Il parametro `&list=` viene ignorato: da un link dentro una playlist si importa
   il brano, non la playlist.
+- **Import di un file audio dal disco**: mp3, ma anche wav, aiff, m4a o flac. Titolo, artista e album
+  arrivano dai tag del file o dal suo nome. In libreria entra una copia, l'originale non si tocca, e
+  lo stesso file caricato due volte si riconosce anche se ha cambiato nome.
 - **Metadati che si correggono a mano**: titolo, artista, album. L'euristica sul titolo di YouTube
   separa artista e titolo e ripulisce il rumore («Official Video», «HD», «Full Album»…), ma
   l'ultima parola è sempre tua.
 - **Due foto dell'etichetta, lato A e lato B.** Si trascinano dal Finder, si incollano, o si
   scattano con la fotocamera — e con Continuity l'iPhone funziona come fotocamera, che è il modo
   pratico di fotografare un disco appoggiato sul tavolo.
-- **Copertina e album da Discogs.** Cerchi l'edizione, la scegli dalla griglia delle copertine e ti
-  porti dietro anche il titolo del disco.
+- **Copertina e album da Discogs.** Appena un brano entra in libreria si cerca la sua edizione: la
+  scegli dalla griglia delle copertine e ti porti dietro anche il titolo del disco. Se la ricerca non
+  la trova, **incolli il link della pagina** — va bene sia una `release` sia un `master`.
 - **Tag colorati** che ti definisci tu («disco», «funky», «classic»): si assegnano dal menu
   contestuale o trascinando i dischi sul tag nella barra laterale, e filtrano la libreria. Il
   filtro per tag è indipendente dalla ricerca testuale, così «senza etichetta» e «funky» sono due
@@ -55,6 +59,8 @@ stanno sul tuo disco e basta.
   più vista zoomata scorrevole.
 - **BPM rilevato automaticamente** e **beatgrid a BPM costante**. Sulle tracce di prova le battute
   della griglia cadono entro 2–8 ms dagli attacchi di cassa per tutta la durata del brano.
+- **Chiave armonica** in notazione Camelot («8A», «5B»), in una colonna che si ordina: due dischi
+  legano se stanno sullo stesso numero o su numeri vicini. Si corregge a mano dall'ispettore.
 - **Editor della griglia** quando il rilevamento sbaglia: ×2 e ÷2 per l'ottava, rifinitura del
   downbeat a 1 ms (10 ms tenendo ⇧), oppure ⌥ e trascini la griglia sulla waveform.
 
@@ -69,9 +75,13 @@ stanno sul tuo disco e basta.
   come il bordo del piatto.
 - **8 hot cue per traccia**, ognuno con un nome e una nota — «qui entra il basso», «attacca qui».
 - **CUE stile rekordbox**, con l'anteprima tenendo premuto.
+- **Sync e master**: un deck comanda il tempo, l'altro lo segue — stesso BPM, battute insieme.
+  Muovendo il pitch del master l'altro gli va dietro; toccando il pitch di chi segue, torna a mano.
+  Resta dentro il ±8%: se non basta, te lo dice.
+- **Loop da 1, 2, 4, 8 o 16 battute**, da stringere e allargare mentre gira.
 - **Salto di battute** da 8, 16, 32 o 64, per spostarsi dentro una frase o saltare alla parte dopo.
-- **Quantize** sui cue, con aggancio a 1/1 o 1/2 di battuta.
-- **Mixer**: gain per deck e crossfader a potenza costante.
+- **Quantize** su cue e loop, con aggancio a 1/1 o 1/2 di battuta.
+- **Mixer**: gain per deck (parte da metà, così c'è margine per salire) e crossfader a potenza costante.
 - **Deck impilati** (predefinito, waveform a tutta larghezza) **o affiancati**.
 
 ### Scalette
@@ -79,7 +89,7 @@ stanno sul tuo disco e basta.
 - Trascini i brani dentro e li riordini col drag & drop.
 - **Note come righe autonome**: puoi metterne più d'una fra due pezzi, o una in testa alla
   scaletta. Sono gli appunti di passaggio, non un campo attaccato alla traccia.
-- Ogni riga mostra BPM e durata, e dice se il brano è caricato sul deck A o B.
+- Ogni riga mostra BPM, chiave e durata, e dice se il brano è caricato sul deck A o B.
 
 ---
 
@@ -91,9 +101,9 @@ suona in vinile.
 | Non c'è | Perché |
 |---|---|
 | Keylock / time‑stretch | Sul giradischi non esiste: se qui il pezzo tenesse la tonalità, l'idea di quanto si può tirare sarebbe sbagliata. |
-| Loop | Non si fanno col vinile, e senza loop il resto dell'app resta semplice. |
+| Loop in/out a mano, loop salvati | I loop sono a battute intere: per provare un attacco bastano. |
 | Pitch oltre ±8% | Un range più largo mentirebbe su quanto si potrà davvero spingere il disco. |
-| Import di file locali o altre sorgenti | Il giro parte da YouTube. |
+| Altre piattaforme oltre a YouTube | Per tutto il resto c'è il file dal disco. |
 | Export (PDF, testo, copia dei file) | La scaletta serve davanti ai piatti, non da consegnare. |
 | Preascolto in cuffia su un secondo device | Un solo device audio in uscita. |
 | Genere, anno, rating, energy | Quattro campi e i tag bastano a ritrovare un disco in cassa. |
@@ -117,7 +127,7 @@ git clone git@github.com:gabrielvendrame/crate.git
 cd crate
 
 ./Scripts/fetch-tools.sh                  # scarica yt-dlp e ffmpeg in Resources/Tools (~187 MB)
-xcodebuild -downloadComponent MetalToolchain   # una tantum: senza, Waveform.metal non compila
+xcodebuild -downloadComponent MetalToolchain   # a ogni nuova versione di Xcode: senza, Waveform.metal non compila
 xcodegen generate                         # genera Crate.xcodeproj da project.yml
 ./Scripts/install.sh                      # build Release e installa in /Applications
 ```
@@ -143,9 +153,9 @@ permessi di esecuzione dei sidecar (uno zip fatto in altro modo li perde).
 
 ### 1. Portare dentro un disco
 
-**⌘N** apre il pannello di import: incolli il link, premi *Aggiungi* e il brano entra in coda. Al
-termine del download parte da sola l'analisi — waveform, BPM e griglia — e lo stato in tabella passa
-a *Pronta*.
+**⌘N** apre il pannello di import: incolli il link e premi *Aggiungi*, oppure *Scegli un file audio…*
+(o lo trascini lì sopra dal Finder), e il brano entra in coda. Poi parte da sola l'analisi —
+waveform, BPM, griglia e chiave — e lo stato in tabella passa a *Pronta*.
 
 L'audio non viene mai ricodificato se si può evitare: YouTube serve AAC in `m4a`, che macOS apre
 nativamente. Solo quando è disponibile il solo Opus/WebM si converte, e in ALAC lossless, per non
@@ -161,7 +171,9 @@ volta macOS chiede il permesso; con Continuity l'iPhone va sbloccato e vicino pe
 fotocamere).
 
 *Cerca la copertina su Discogs* mostra le edizioni trovate: scegli la tua e prendi copertina e
-titolo dell'album in un gesto.
+titolo dell'album in un gesto. Se la tua non c'è, incolla in fondo al foglio il link della pagina su
+Discogs: `/release/` è un'edizione precisa, `/master/` il disco con tutte le sue edizioni, e vanno
+bene entrambi.
 
 Per i tag: menu contestuale sulla riga, oppure trascini i dischi sul tag nella barra laterale.
 Cliccando un tag nella barra laterale filtri la libreria.
@@ -176,6 +188,13 @@ la vista zoomata.
 
 Per mandare a tempo: il fader del pitch per il grosso, i pulsantini **−**/**+** per la rifinitura,
 **Z** e **X** per il colpetto che rimette in fase (tenuti premuti, spingono del ±3%).
+
+Oppure lo fai fare a **SYNC** (**S**): il deck va al tempo dell'altro, che diventa il **master**
+(**MST**, tasto **M**). Il master si prende anche da sé: è il primo deck che parte. Dopo il sync
+Z e X funzionano ancora, per l'ultimo ritocco a orecchio.
+
+**L** accende un loop da dove sei e lo spegne; **J** e **K** lo dimezzano e lo raddoppiano, da 1 a 16
+battute.
 
 ### 4. Cue point e punti di attacco
 
@@ -210,12 +229,16 @@ due pezzi puoi metterne quante ne servono.
 | **⇧1 – ⇧8** | Cancella l'hot cue di quello slot |
 | **⌘1** · **⌘2** | Carica il brano selezionato sul deck A o B |
 | **−** · **+** | Allarga o stringe la vista zoomata |
+| **L** | Accende un loop da dove sei, o esce da quello in corso |
+| **J** · **K** | Dimezza e raddoppia il loop, da 1 a 16 battute |
+| **S** | Il deck attivo segue l'altro: stesso tempo, battute insieme |
+| **M** | Il deck attivo diventa il master |
 | **,** · **.** | Salta indietro e avanti della taglia scelta · tenuti, ripetono |
 | **⌥⌘Q** | Accende e spegne il quantize |
 | **G** | Apre l'editor della griglia del deck attivo |
 | **⌥ e trascina** | Sposta la griglia sulla waveform zoomata |
 | **⌥⌘R** | Rianalizza la traccia selezionata |
-| **⌘N** | Aggiungi un brano da un link di YouTube |
+| **⌘N** | Aggiungi un brano da un link di YouTube o da un file audio |
 | **⇧⌘N** | Nuova scaletta |
 | **⌘F** | Cerca in libreria |
 | **⌫** | Elimina la selezione, con conferma |
@@ -231,7 +254,7 @@ due pezzi puoi metterne quante ne servono.
 ```
 ~/Library/Application Support/Crate/
   library.sqlite          il database: tracce, cue, scalette, tag
-  Audio/<uuid>.m4a        i file scaricati
+  Audio/<uuid>.m4a        i brani: scaricati, o copiati dal disco
   Peaks/<uuid>.peaks      le waveform precalcolate
   Artwork/<uuid>-A.jpg    le foto dell'etichetta
   discogs-token           il token personale, in un file leggibile solo da te

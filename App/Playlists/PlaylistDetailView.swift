@@ -323,6 +323,15 @@ private struct PlaylistTrackRow: View {
                     .foregroundStyle(.secondary)
             }
 
+            // Accanto al BPM: sono le due cose che dicono se due pezzi vicini in scaletta legano.
+            if let key = entry.track?.musicalKey {
+                Text(key.rawValue)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 24, alignment: .trailing)
+                    .help(key.name)
+            }
+
             if let duration = entry.track?.durationSeconds, duration > 0 {
                 Text(Timecode.short(duration))
                     .font(.caption.monospacedDigit())

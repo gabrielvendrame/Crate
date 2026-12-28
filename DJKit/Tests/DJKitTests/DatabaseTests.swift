@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import DJKit
 
@@ -27,6 +28,54 @@ struct DatabaseTests {
         #expect(fetched.title == "Test")
         #expect(fetched.analysisState == .pending)
         #expect(fetched.bpm == nil)
+    }
+
+    @Test("Una libreria di prima della chiave si apre, e non perde niente")
+    func keyMigrationKeepsExistingRows() async throws {
+        // Un database fermo alla v2, com'è quello vero prima di questo aggiornamento.
+        let queue = try DatabaseQueue()
+        try Migrations.migrator.migrate(queue, upTo: "v2-tags")
+        try await queue.write { db in
+            try db.execute(
+                sql: """
+                    INSERT INTO track (id, youtubeID, youtubeURL, title, bpm, beatgridOffsetSeconds, addedAt)
+                    VALUES ('t', 'v', 'u', 'Titolo', 124.5, 0.25, '2026-09-04 10:00:00.000')
+                    """
+            )
+        }
+
+        try Migrations.migrator.migrate(queue)
+        let track = try #require(try await queue.read { try Track.fetchOne($0, key: "t") })
+        #expect(track.title == "Titolo")
+        #expect(track.bpm == 124.5)
+        #expect(track.beatgridOffsetSeconds == 0.25)
+        #expect(track.musicalKey == nil)
+    }
+
+    @Test("La tonalità si scrive da sola, senza toccare la griglia")
+    func keyRoundTrip() async throws {
+        let database = try AppDatabase.inMemory()
+        let repository = TrackRepository(database: database)
+        var track = makeTrack()
+        track.bpm = 126
+        try await repository.save(track)
+
+        let detected = try #require(MusicalKey(rawValue: "8A"))
+        try await repository.fillKey(trackID: track.id, key: detected)
+        var fetched = try #require(try await repository.track(id: track.id))
+        #expect(fetched.musicalKey == detected)
+        #expect(fetched.bpm == 126)
+
+        // Quella scelta a mano vince sul completamento in sottofondo.
+        let byHand = try #require(MusicalKey(rawValue: "9B"))
+        try await repository.updateKey(trackID: track.id, key: byHand)
+        try await repository.fillKey(trackID: track.id, key: detected)
+        fetched = try #require(try await repository.track(id: track.id))
+        #expect(fetched.musicalKey == byHand)
+
+        try await repository.updateKey(trackID: track.id, key: nil)
+        fetched = try #require(try await repository.track(id: track.id))
+        #expect(fetched.musicalKey == nil)
     }
 
     @Test("youtubeID è unico: lo stesso video non entra due volte")

@@ -42,6 +42,15 @@ public struct DiscogsRelease: Identifiable, Hashable, Sendable {
         self.coverURL = coverURL
     }
 
+    /// Lo stesso disco con le immagini di un altro: serve a un master che non ne ha di sue.
+    func withImages(of other: DiscogsRelease) -> DiscogsRelease {
+        DiscogsRelease(
+            id: id, title: title, year: year, label: label, catalogNumber: catalogNumber,
+            formats: formats, country: country,
+            thumbnailURL: other.thumbnailURL, coverURL: other.coverURL
+        )
+    }
+
     /// Riga di sottotitolo sotto la copertina: etichetta, numero di catalogo, anno e formato,
     /// saltando ciò che manca.
     public var details: String {

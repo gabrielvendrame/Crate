@@ -50,7 +50,7 @@ struct SettingsSheet: View {
             Text("Copertine da Discogs")
                 .font(.headline)
 
-            Text("Appena un brano arriva da YouTube, l'app cerca l'edizione su Discogs e ne prende la copertina. Se ne trova più d'una te le mostra e scegli tu; se ne trova una sola la usa.")
+            Text("Appena un brano entra in libreria, l'app cerca l'edizione su Discogs e ne prende la copertina. Se ne trova più d'una te le mostra e scegli tu; se ne trova una sola la usa; se non ne trova puoi incollare il link del disco.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

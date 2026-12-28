@@ -26,8 +26,16 @@ public struct AudioConverter: Sendable {
 
     /// Prova ad aprire il file: è la stessa domanda che si porrà il deck al caricamento, quindi la
     /// risposta più affidabile è provarci davvero invece di indovinare dall'estensione.
+    ///
+    /// **Aprirlo non basta, bisogna leggerne un pezzo**: ci sono FLAC — quelli scritti a blocchi
+    /// molto corti — di cui AVFoundation accetta l'intestazione e dà pure la durata, per poi
+    /// rifiutarsi alla prima lettura. Fermandosi all'apertura entravano in libreria muti.
     public static func isNativelyDecodable(_ url: URL) -> Bool {
-        (try? AVAudioFile(forReading: url)) != nil
+        guard let file = try? AVAudioFile(forReading: url),
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096),
+              (try? file.read(into: buffer)) != nil
+        else { return false }
+        return buffer.frameLength > 0
     }
 
     public func convertToALAC(source: URL, destination: URL) async throws -> URL {

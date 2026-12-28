@@ -84,6 +84,21 @@ public struct Beatgrid: Hashable, Sendable {
         return snap(target, resolution: resolution)
     }
 
+    /// Il loop di `size` battute che comincia da qui, agganciato alla griglia se una risoluzione è
+    /// data.
+    ///
+    /// La **lunghezza** è sempre un numero intero di battute, anche con il quantize spento: è ciò
+    /// che tiene il loop in fase con l'altro deck giro dopo giro. L'aggancio decide solo da dove
+    /// si parte.
+    public func loop(
+        of size: LoopSize,
+        fromSeconds seconds: Double,
+        snappingTo resolution: QuantizeResolution?
+    ) -> DeckLoop? {
+        let start = resolution.map { snap(seconds, resolution: $0) } ?? max(0, seconds)
+        return DeckLoop(startSeconds: start, lengthSeconds: Double(size.beats) * beatDuration)
+    }
+
     /// Sposta il primo downbeat senza toccare il BPM, riportandolo dentro la prima misura.
     ///
     /// Il rientro non è cosmesi: senza, trascinando la griglia in avanti per qualche minuto
@@ -113,9 +128,9 @@ public struct Beatgrid: Hashable, Sendable {
 
 /// Quanto fine è l'aggancio del quantize.
 ///
-/// Solo due valori, ed è una scelta: senza loop l'unica cosa da quantizzare sono i cue, e per un
-/// cue le suddivisioni sotto la mezza battuta non servono — un sedicesimo a 128 BPM sono 117 ms,
-/// più di quanto si sbagli puntando a mano.
+/// Solo due valori, ed è una scelta: si agganciano i cue e l'inizio dei loop, e per nessuno dei due
+/// servono suddivisioni sotto la mezza battuta — un sedicesimo a 128 BPM sono 117 ms, più di quanto
+/// si sbagli puntando a mano.
 public enum QuantizeResolution: String, CaseIterable, Codable, Sendable {
     case beat
     case halfBeat

@@ -25,9 +25,14 @@ cd "$(dirname "$0")/.."
 # **Il binario linkato, non l'oggetto `DJKit.o`.** Nell'oggetto le chiamate non hanno ancora un
 # bersaglio — `bl 0x24ccc` e nient'altro — quindi una verifica fatta là non guarda niente e passa
 # sempre. È il primo modo in cui questo controllo può mentire.
-PRODUCTS="$HOME/Library/Developer/Xcode/DerivedData/Crate-ccwemjglglgepydupulkiluzdkvq/Build/Products/Debug"
+#
+# Dove sta lo si chiede a Xcode: il nome della cartella in DerivedData contiene un'impronta del
+# percorso del progetto, quindi scritto a mano smette di valere appena si sposta la cartella — e il
+# controllo guarderebbe un binario vecchio senza dirlo.
 BINARY="${1:-}"
 if [ -z "$BINARY" ]; then
+  PRODUCTS=$(xcodebuild -project Crate.xcodeproj -scheme Crate -configuration Debug \
+    -showBuildSettings 2>/dev/null | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p')
   for candidate in \
     "$PRODUCTS/Crate.app/Contents/MacOS/Crate.debug.dylib" \
     "$PRODUCTS/Crate.app/Contents/MacOS/Crate"; do

@@ -27,7 +27,7 @@ struct CrateApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Aggiungi da YouTube…") { model.isImportSheetPresented = true }
+                Button("Aggiungi un brano…") { model.isImportSheetPresented = true }
                     .keyboardShortcut("n", modifiers: .command)
                 Button("Nuova scaletta") { model.isNamingNewPlaylist = true }
                     .keyboardShortcut("n", modifiers: [.command, .shift])

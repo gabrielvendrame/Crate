@@ -34,6 +34,14 @@ public final class DeckEngine {
     /// smetterebbe di funzionare sulle tracce senza griglia.
     public static let nudgeSeconds = 0.01
 
+    /// Dove parte il gain di un deck: **a metà corsa, non al massimo**. Partendo dal massimo il
+    /// fader poteva solo scendere, e un disco inciso più piano dell'altro non si poteva alzare.
+    public static let defaultGain = 0.5
+
+    /// Sotto questo scarto due deck si considerano già in fase. Mezzo millisecondo non si sente, e
+    /// correggerlo costerebbe un salto della testina per niente.
+    public static let phaseTolerance = 0.0005
+
     /// I nodi li collega `AudioGraph`: il deck non sa in che grafo è finito.
     let sourceNode: AVAudioSourceNode
     let mixerNode: AVAudioMixerNode
@@ -69,6 +77,9 @@ public final class DeckEngine {
     public var quantizeGrid: Beatgrid?
     public var quantizeResolution: QuantizeResolution = .beat
 
+    /// Il loop in corso, `nil` se non ce n'è.
+    public private(set) var loop: DeckLoop?
+
     private var storedPitch: Double = 0
     private var storedBend: Double = 0
     private var storedGain: Double = 1
@@ -99,11 +110,12 @@ public final class DeckEngine {
     nonisolated private static func makeRenderBlock(
         state: DeckRenderState
     ) -> AVAudioSourceNodeRenderBlock {
-        { @Sendable isSilence, _, frameCount, bufferList in
+        { @Sendable isSilence, timestamp, frameCount, bufferList in
             state.render(
                 frameCount: Int(frameCount),
                 into: bufferList,
-                isSilence: isSilence
+                isSilence: isSilence,
+                sampleTime: timestamp.pointee.mSampleTime
             )
         }
     }
@@ -130,6 +142,7 @@ public final class DeckEngine {
         // momentanea no, non ha senso ereditarla dalla traccia precedente.
         storedBend = 0
         applyRate()
+        setLoop(nil)
         let track = DecodedTrack(audio: audio)
 
         let reference = UnsafeMutablePointer<DeckTrackRef>.allocate(capacity: 1)
@@ -153,6 +166,7 @@ public final class DeckEngine {
         isPreviewingCue = false
         cueSeconds = 0
         quantizeGrid = nil
+        setLoop(nil)
         publish(0, keeping: nil)
     }
 
@@ -215,7 +229,81 @@ public final class DeckEngine {
     public func seek(toSeconds seconds: Double) {
         guard let loaded, loaded.sampleRate > 0 else { return }
         let clamped = min(max(0, seconds), loaded.durationSeconds)
+        // Andare altrove è uscire dal loop, qualunque sia il comando che ci porta: overview, hot
+        // cue, CUE, salto di battute. Passano tutti da qui, quindi la regola sta in un posto solo.
+        if let loop, !loop.contains(clamped) { setLoop(nil) }
         state.requestSeek(toFrame: clamped * loaded.sampleRate)
+    }
+
+    // MARK: - Loop
+
+    /// Accende, ridimensiona o spegne (`nil`) il loop. Restituisce `false` se non ci sta: un loop
+    /// che finisce oltre la traccia non si potrebbe chiudere.
+    @discardableResult
+    public func setLoop(_ newLoop: DeckLoop?) -> Bool {
+        guard let newLoop else {
+            guard loop != nil else { return true }
+            loop = nil
+            state.setLoop(startFrame: 0, lengthFrames: 0)
+            return true
+        }
+        guard let loaded, loaded.sampleRate > 0,
+              newLoop.endSeconds <= loaded.durationSeconds
+        else { return false }
+
+        let previous = loop
+        loop = newLoop
+        state.setLoop(
+            startFrame: newLoop.startSeconds * loaded.sampleRate,
+            lengthFrames: newLoop.lengthSeconds * loaded.sampleRate
+        )
+        // Accorciandolo la testina può restare nella parte tagliata. Mentre suona ci pensa il
+        // callback; da fermi il callback può non girare affatto, quindi si rientra da qui.
+        let position = positionSeconds
+        if !isPlaying, let previous, previous.contains(position), position >= newLoop.endSeconds {
+            let laps = ((position - newLoop.startSeconds) / newLoop.lengthSeconds).rounded(.down)
+            seek(toSeconds: position - laps * newLoop.lengthSeconds)
+        }
+        return true
+    }
+
+    // MARK: - Fase con l'altro deck
+
+    /// Porta le battute di questo deck su quelle del master, spostando la testina al più di mezza
+    /// battuta. Restituisce lo spostamento fatto, in secondi di traccia; `nil` se i due deck non
+    /// stanno suonando entrambi, e allora una fase da allineare non c'è.
+    ///
+    /// Le due posizioni vengono da due letture separate, e fra l'una e l'altra il thread audio può
+    /// aver suonato un buffer su un deck e non ancora sull'altro. Ognuna porta con sé l'istante a
+    /// cui si riferisce, quindi la differenza si toglie invece di finire nella misura.
+    @discardableResult
+    public func alignPhase(
+        grid: Beatgrid,
+        to master: DeckEngine,
+        masterGrid: Beatgrid
+    ) -> Double? {
+        guard isPlaying, master.isPlaying,
+              let loaded, let masterTrack = master.loaded,
+              loaded.sampleRate > 0, masterTrack.sampleRate > 0,
+              let own = state.snapshot(), let other = master.state.snapshot()
+        else { return nil }
+
+        let lag = (other.sampleTime - own.sampleTime) / graphSampleRate
+        let shift = DeckSync.phaseShift(
+            of: DeckSync.Playhead(
+                seconds: own.playheadFrame / loaded.sampleRate + lag * rate,
+                grid: grid,
+                rate: rate
+            ),
+            to: DeckSync.Playhead(
+                seconds: other.playheadFrame / masterTrack.sampleRate,
+                grid: masterGrid,
+                rate: master.rate
+            )
+        )
+        guard abs(shift) > Self.phaseTolerance else { return 0 }
+        state.requestShift(byFrames: shift * loaded.sampleRate)
+        return shift
     }
 
     // MARK: - Tasto CUE
@@ -301,9 +389,21 @@ public final class DeckEngine {
     }
 
     /// Sposta la testina di un soffio, avanti o indietro.
+    ///
+    /// Mentre suona lo spostamento lo fa il callback, che è l'unico a sapere dove si trova la
+    /// testina in quel momento: così i dieci millisecondi sono dieci, e dentro un loop non se ne
+    /// esce. Da fermi basta il seek.
     public func nudge(bySeconds delta: Double) {
-        guard loaded != nil else { return }
-        seek(toSeconds: positionSeconds + delta)
+        guard let loaded else { return }
+        if isPlaying {
+            state.requestShift(byFrames: delta * loaded.sampleRate)
+            return
+        }
+        var target = positionSeconds + delta
+        if let loop, loop.contains(positionSeconds), !loop.contains(target) {
+            target += target < loop.startSeconds ? loop.lengthSeconds : -loop.lengthSeconds
+        }
+        seek(toSeconds: target)
     }
 
     public var gain: Double {

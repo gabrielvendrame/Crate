@@ -140,4 +140,29 @@ struct BeatgridTests {
         #expect(QuantizeResolution.halfBeat.label == "1/2")
         #expect(QuantizeResolution.allCases.count == 2)
     }
+
+    // MARK: - Loop
+
+    @Test("Il loop è lungo un numero intero di battute, agganciato o no")
+    func loopLength() throws {
+        let grid = try #require(Beatgrid(bpm: 120, offsetSeconds: 0.1))
+        for size in LoopSize.allCases {
+            let snapped = try #require(grid.loop(of: size, fromSeconds: 1.18, snappingTo: .beat))
+            #expect(abs(snapped.startSeconds - 1.1) < 1e-9)
+            #expect(abs(snapped.lengthSeconds - Double(size.beats) * 0.5) < 1e-9)
+
+            let free = try #require(grid.loop(of: size, fromSeconds: 1.18, snappingTo: nil))
+            #expect(abs(free.startSeconds - 1.18) < 1e-9)
+            #expect(abs(free.lengthSeconds - Double(size.beats) * 0.5) < 1e-9)
+        }
+    }
+
+    @Test("Le taglie del loop vanno da 1 a 16 e si fermano agli estremi")
+    func loopSizes() {
+        #expect(LoopSize.allCases.map(\.beats) == [1, 2, 4, 8, 16])
+        #expect(LoopSize.one.halved == nil)
+        #expect(LoopSize.sixteen.doubled == nil)
+        #expect(LoopSize.four.halved == .two)
+        #expect(LoopSize.four.doubled == .eight)
+    }
 }

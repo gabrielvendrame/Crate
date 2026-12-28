@@ -13,7 +13,7 @@ import SwiftUI
 /// invece che a un controllo di sistema.
 struct HorizontalFader: View {
     @Binding var value: Double
-    /// Valore a cui torna il doppio clic: 0,5 per il crossfader, 1 per un gain.
+    /// Valore a cui torna il doppio clic: la metà, sia per il crossfader sia per un gain.
     let resetValue: Double
 
     private static let trackHeight: CGFloat = 4

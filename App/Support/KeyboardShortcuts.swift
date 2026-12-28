@@ -31,6 +31,12 @@ enum KeyboardShortcuts {
             Entry(keys: "− · +", what: "Allarga o stringe la vista zoomata della waveform"),
             Entry(keys: ", · .", what: "Salta indietro e avanti della taglia scelta · tenuti, ripetono"),
         ]),
+        Group(title: "Loop e sync", entries: [
+            Entry(keys: "L", what: "Accende un loop da dove sei, o esce da quello in corso"),
+            Entry(keys: "J · K", what: "Dimezza e raddoppia il loop, da 1 a 16 battute"),
+            Entry(keys: "S", what: "Il deck attivo segue l'altro: stesso tempo, battute insieme"),
+            Entry(keys: "M", what: "Il deck attivo diventa il master"),
+        ]),
         Group(title: "Griglia e quantize", entries: [
             Entry(keys: "⌥⌘Q", what: "Accende e spegne il quantize"),
             Entry(keys: "G", what: "Apre l'editor della griglia del deck attivo"),
@@ -38,7 +44,7 @@ enum KeyboardShortcuts {
             Entry(keys: "⌥⌘R", what: "Rianalizza la traccia selezionata: waveform e BPM"),
         ]),
         Group(title: "Libreria e scalette", entries: [
-            Entry(keys: "⌘N", what: "Aggiungi un brano da un link di YouTube"),
+            Entry(keys: "⌘N", what: "Aggiungi un brano da un link di YouTube o da un file audio"),
             Entry(keys: "⇧⌘N", what: "Nuova scaletta"),
             Entry(keys: "⌘F", what: "Cerca in libreria"),
             Entry(keys: "⌫", what: "Elimina la selezione, con conferma"),

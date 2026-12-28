@@ -29,7 +29,7 @@ L'app è **solo locale**: nessun deploy, nessun backend, nessun account, nessuna
 ### Struttura del progetto
 
 ```
-youtube-playlist-creator-dj/
+Crate/
   project.yml                  # XcodeGen — progetto rigenerabile, versionabile
   App/                         # target app: SwiftUI, viste, view model
     CrateApp.swift

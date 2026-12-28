@@ -8,16 +8,22 @@ import SwiftUI
 /// riconoscere il disco, e il testo sotto serve solo a distinguere due ristampe — etichetta,
 /// numero di catalogo, anno, paese, formato.
 ///
+/// In fondo c'è sempre il campo per **incollare il link del disco**: la ricerca parte dal titolo del
+/// video, che spesso non è quello stampato sull'etichetta, e chi ha già trovato la pagina giusta non
+/// deve convincere la ricerca a trovarla anche lei.
+///
 /// **Le edizioni in vinile vengono per prime.** Questa app prepara set da suonare sui piatti: fra
 /// una ristampa digitale e il 12" originale, quello che si vuole in libreria è il secondo.
 struct DiscogsPickerSheet: View {
     /// Il modello dell'app. Riferimento diretto e non `@Environment`: vedi `AppModel.shared`.
     @MainActor private var model: AppModel { .shared }
-    @Environment(\.dismiss) private var dismiss
 
     let choice: AppModel.ArtworkChoice
 
     @State private var isApplying = false
+    @State private var link = ""
+    @State private var linkError: String?
+    @FocusState private var isLinkFocused: Bool
 
     private var releases: [DiscogsRelease] {
         choice.releases.sorted { first, second in
@@ -32,20 +38,27 @@ struct DiscogsPickerSheet: View {
             header
             Divider()
 
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 14) {
-                    ForEach(releases) { release in
-                        ReleaseCell(release: release) { choose(release) }
-                            .disabled(isApplying)
+            if !releases.isEmpty {
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 14) {
+                        ForEach(releases) { release in
+                            ReleaseCell(release: release) { choose(release) }
+                                .disabled(isApplying)
+                        }
                     }
+                    .padding(16)
                 }
-                .padding(16)
+                Divider()
             }
 
+            linkField
             Divider()
             footer
         }
-        .frame(width: 720, height: 560)
+        .frame(width: 720)
+        .frame(height: releases.isEmpty ? nil : 600)
+        // Senza edizioni da guardare l'unica cosa da fare è incollare.
+        .onAppear { isLinkFocused = releases.isEmpty }
     }
 
     private var header: some View {
@@ -53,10 +66,63 @@ struct DiscogsPickerSheet: View {
             Text("Copertina per «\(choice.track.displayName)»")
                 .font(.headline)
                 .lineLimit(2)
-            Text("Discogs conosce \(releases.count) edizioni. Scegli quella che hai in mano: diventa la foto dell'etichetta del lato A, e il suo titolo riempie il campo Album.")
+            Text(explanation)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+    }
+
+    private var explanation: String {
+        let outcome = "diventa la foto dell'etichetta del lato A, e il suo titolo riempie il campo Album."
+        switch releases.count {
+        case 0:
+            return "La ricerca su Discogs non ha trovato niente. Se conosci la pagina del disco, incolla qui il link: la copertina \(outcome)"
+        case 1:
+            return "Discogs conosce un'edizione sola. Se è quella che hai in mano, sceglila: \(outcome)"
+        case let count:
+            return "Discogs conosce \(count) edizioni. Scegli quella che hai in mano: \(outcome)"
+        }
+    }
+
+    private var linkField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !releases.isEmpty {
+                Text("Non c'è? Incolla il link del disco")
+                    .font(.callout.weight(.medium))
+            }
+            HStack(spacing: 8) {
+                TextField(
+                    "Link della pagina su Discogs", text: $link,
+                    // `verbatim`, o SwiftUI ci riconosce un indirizzo e lo dipinge di blu, col resto
+                    // della riga che diventa illeggibile.
+                    prompt: Text(verbatim: "https://www.discogs.com/release/…  o  /master/…")
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .focused($isLinkFocused)
+                .onSubmit(applyLink)
+
+                Button("Incolla", systemImage: "doc.on.clipboard") {
+                    guard let text = NSPasteboard.general.string(forType: .string) else { return }
+                    link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    applyLink()
+                }
+                .labelStyle(.iconOnly)
+                .help("Incolla dagli appunti e prendi la copertina")
+
+                Button("Usa il link", action: applyLink)
+                    .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .disabled(isApplying)
+
+            if let linkError {
+                Text(linkError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(16)
     }
@@ -70,9 +136,11 @@ struct DiscogsPickerSheet: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Nessuna di queste") {
+            // Niente `dismiss()`: il foglio mostra la testa della coda, quindi togliere la scelta
+            // **è** chiuderlo. Chiamando anche `dismiss()` si chiudeva pure quella successiva, che
+            // nel frattempo aveva preso il suo posto.
+            Button(releases.isEmpty ? "Lascia senza copertina" : "Nessuna di queste") {
                 model.dismissArtworkChoice(for: choice.track)
-                dismiss()
             }
             .keyboardShortcut(.cancelAction)
             .disabled(isApplying)
@@ -87,7 +155,21 @@ struct DiscogsPickerSheet: View {
             // indicare questa edizione fra dieci è già la conferma di quale disco sia.
             await model.applyArtwork(release, to: choice.track, chosenByHand: true)
             isApplying = false
-            dismiss()
+        }
+    }
+
+    private func applyLink() {
+        let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isApplying else { return }
+        isApplying = true
+        linkError = nil
+        Task {
+            do {
+                try await model.applyArtwork(fromLink: text, to: choice.track)
+            } catch {
+                linkError = AppModel.describe(error)
+            }
+            isApplying = false
         }
     }
 }

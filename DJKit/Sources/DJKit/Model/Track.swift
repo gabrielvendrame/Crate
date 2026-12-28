@@ -1,14 +1,20 @@
 import Foundation
 import GRDB
 
-/// Un brano nella libreria: l'audio scaricato da YouTube più tutto ciò che ci gira attorno.
+/// Un brano nella libreria: l'audio, scaricato da YouTube o copiato da un file, più tutto ciò che ci
+/// gira attorno.
 ///
 /// I nomi dei file sono relativi alle cartelle di `LibraryPaths`, mai percorsi assoluti: la
 /// libreria deve restare spostabile e il database indipendente dalla home dell'utente.
 public struct Track: Identifiable, Codable, Hashable, Sendable {
     public var id: String
     /// Identificativo del video YouTube (es. `dQw4w9WgXcQ`), unico in tabella: impedisce i doppioni.
+    ///
+    /// Per un file caricato dal disco è l'impronta del contenuto, `file:<sha256>`, che fa lo stesso
+    /// mestiere: vedi `LocalAudioFile.identifier`. Il nome della colonna è rimasto quello, perché
+    /// rinominarla vorrebbe dire ricreare la tabella per non cambiare niente.
     public var youtubeID: String
+    /// Vuoto per un file caricato dal disco.
     public var youtubeURL: String
 
     public var title: String
@@ -23,6 +29,8 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
     public var bpm: Double?
     /// Posizione del primo downbeat: insieme al BPM definisce l'intera beatgrid.
     public var beatgridOffsetSeconds: Double?
+    /// Tonalità rilevata o corretta a mano. `nil` se l'analisi non è passata o non ha deciso.
+    public var musicalKey: MusicalKey?
 
     public var audioFilename: String?
     public var peaksFilename: String?
@@ -46,6 +54,7 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         channelCount: Int = 0,
         bpm: Double? = nil,
         beatgridOffsetSeconds: Double? = nil,
+        musicalKey: MusicalKey? = nil,
         audioFilename: String? = nil,
         peaksFilename: String? = nil,
         labelImageAFilename: String? = nil,
@@ -65,6 +74,7 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         self.channelCount = channelCount
         self.bpm = bpm
         self.beatgridOffsetSeconds = beatgridOffsetSeconds
+        self.musicalKey = musicalKey
         self.audioFilename = audioFilename
         self.peaksFilename = peaksFilename
         self.labelImageAFilename = labelImageAFilename
@@ -73,6 +83,11 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         self.analysisError = analysisError
         self.addedAt = addedAt
     }
+
+    static let localFilePrefix = "file:"
+
+    /// Il brano viene da un file del disco e non da YouTube.
+    public var isLocalFile: Bool { youtubeID.hasPrefix(Self.localFilePrefix) }
 
     /// La griglia della traccia, se ne ha una. `nil` finché il tempo non è stato rilevato o
     /// scritto a mano: è il segnale che il quantize non ha niente a cui agganciarsi.
@@ -90,7 +105,7 @@ public struct Track: Identifiable, Codable, Hashable, Sendable {
         case (false, false): "\(artist) — \(title)"
         case (true, false): title
         case (false, true): artist
-        case (true, true): youtubeID
+        case (true, true): isLocalFile ? "Senza titolo" : youtubeID
         }
     }
 }

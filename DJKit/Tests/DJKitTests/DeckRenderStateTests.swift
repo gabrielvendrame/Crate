@@ -35,13 +35,14 @@ private final class RenderProbe {
 
     /// Restituisce il flag di silenzio che il callback ha alzato.
     @discardableResult
-    func render(_ state: DeckRenderState, frames: Int? = nil) -> Bool {
+    func render(_ state: DeckRenderState, frames: Int? = nil, sampleTime: Double = 0) -> Bool {
         var silence = ObjCBool(false)
         _ = withUnsafeMutablePointer(to: &silence) { flag in
             state.render(
                 frameCount: frames ?? capacity,
                 into: list.unsafeMutablePointer,
-                isSilence: flag
+                isSilence: flag,
+                sampleTime: sampleTime
             )
         }
         return silence.boolValue
@@ -249,5 +250,156 @@ struct DeckRenderStateTests {
         probe.render(state)
         probe.render(state)
         #expect(state.tick == before + 2, "è il segnale che il main aspetta per liberare la traccia vecchia")
+    }
+
+    // MARK: - Loop
+
+    /// Il loop corto sta sotto la durata della dissolvenza, quindi il taglio è netto e i valori
+    /// attesi si scrivono in chiaro.
+    @Test("Alla fine del loop si torna all'inizio, sul sample giusto")
+    func loopWraps() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 390)
+        state.setLoop(startFrame: 300, lengthFrames: 100)
+        let probe = RenderProbe(capacity: 128)
+
+        probe.render(state)
+        #expect(probe.left(9) == 399)
+        #expect(probe.left(10) == 300)
+        #expect(probe.left(109) == 399)
+        #expect(probe.left(110) == 300)
+        #expect(abs(state.playheadFrame - 318) < 1e-9)
+    }
+
+    /// È il motivo per cui si sottrae la lunghezza invece di riportare la testina all'inizio: con
+    /// un passo frazionario ogni giro perderebbe un pezzetto, e dopo un minuto il loop sarebbe
+    /// fuori fase con l'altro deck.
+    @Test("Dopo molti giri a pitch frazionario il loop non ha perso niente")
+    func loopKeepsPhase() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 300)
+        state.setRate(1.037)
+        state.setLoop(startFrame: 300, lengthFrames: 250)
+        let probe = RenderProbe(capacity: 512)
+
+        for _ in 0..<400 { probe.render(state) }
+        let travelled = 1.037 * 512 * 400
+        let expected = 300 + travelled.truncatingRemainder(dividingBy: 250)
+        #expect(abs(state.playheadFrame - expected) < 1e-4)
+    }
+
+    @Test("Il salto del loop è continuo: niente schiocco a ogni giro")
+    func loopCrossfades() {
+        let fixture = LoadedFixture(frameCount: 8192)
+        let state = prepared(fixture, fromFrame: 1_900)
+        state.setLoop(startFrame: 1_000, lengthFrames: 1_000)
+        let probe = RenderProbe(capacity: 256)
+
+        probe.render(state)
+        // Sul taglio netto fra 1999 e 1000 ci sarebbero 999 di salto.
+        for index in 1..<256 {
+            #expect(abs(probe.left(index) - probe.left(index - 1)) < 10)
+        }
+        #expect(probe.left(100) == 1_000)
+        #expect(probe.right(100) == -1_000)
+    }
+
+    @Test("Una testina oltre la fine del loop non viene riportata dentro")
+    func loopDoesNotCaptureFromOutside() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 900)
+        state.setLoop(startFrame: 300, lengthFrames: 100)
+        let probe = RenderProbe(capacity: 32)
+
+        probe.render(state)
+        #expect(probe.left(0) == 900)
+        #expect(abs(state.playheadFrame - 932) < 1e-9)
+    }
+
+    @Test("Spento il loop, si prosegue oltre la fine")
+    func loopReleases() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 390)
+        state.setLoop(startFrame: 300, lengthFrames: 100)
+        let probe = RenderProbe(capacity: 64)
+        probe.render(state)
+        #expect(abs(state.playheadFrame - 354) < 1e-9)
+
+        state.setLoop(startFrame: 0, lengthFrames: 0)
+        probe.render(state)
+        #expect(abs(state.playheadFrame - 418) < 1e-9)
+    }
+
+    @Test("Accorciando il loop la testina rientra di giri interi, non all'inizio")
+    func shrinkingLoopKeepsThePhase() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 300)
+        state.setLoop(startFrame: 300, lengthFrames: 160)
+        let probe = RenderProbe(capacity: 130)
+        probe.render(state)
+        #expect(abs(state.playheadFrame - 430) < 1e-9)
+
+        // 130 frame dentro, il loop diventa di 40: tre giri interi più 10.
+        state.setLoop(startFrame: 300, lengthFrames: 40)
+        probe.render(state, frames: 1)
+        #expect(probe.left(0) == 310)
+    }
+
+    // MARK: - Spostamento relativo
+
+    @Test("Lo spostamento relativo parte da dove il callback è arrivato davvero")
+    func shiftIsRelativeToTheAudioThread() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 1_000)
+        let probe = RenderProbe(capacity: 64)
+        probe.render(state)
+
+        state.requestShift(byFrames: 100)
+        state.requestShift(byFrames: -30)
+        probe.render(state)
+        #expect(probe.left(0) == 1_134, "due richieste prima dello stesso buffer si sommano")
+
+        probe.render(state)
+        #expect(probe.left(0) == 1_198, "e si applicano una volta sola")
+    }
+
+    @Test("Un seek cancella lo spostamento che riguardava la posizione di prima")
+    func seekDropsPendingShift() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture)
+        let probe = RenderProbe(capacity: 16)
+        state.requestShift(byFrames: 500)
+        state.requestSeek(toFrame: 200)
+        probe.render(state)
+        #expect(probe.left(0) == 200)
+    }
+
+    @Test("Uno spostamento non fa uscire dal loop né prima dell'inizio della traccia")
+    func shiftRespectsBounds() {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let probe = RenderProbe(capacity: 1)
+
+        let looping = prepared(fixture, fromFrame: 390)
+        looping.setLoop(startFrame: 300, lengthFrames: 100)
+        looping.requestShift(byFrames: 20)
+        probe.render(looping)
+        #expect(probe.left(0) == 310)
+
+        let atStart = prepared(fixture, fromFrame: 5)
+        atStart.requestShift(byFrames: -50)
+        probe.render(atStart)
+        #expect(probe.left(0) == 0)
+    }
+
+    @Test("La fotografia lega la posizione all'istante del grafo")
+    func snapshotCarriesTheTime() throws {
+        let fixture = LoadedFixture(frameCount: 4096)
+        let state = prepared(fixture, fromFrame: 10)
+        let probe = RenderProbe(capacity: 32)
+        probe.render(state, sampleTime: 9_000)
+
+        let snapshot = try #require(state.snapshot())
+        #expect(snapshot.playheadFrame == 42)
+        #expect(snapshot.sampleTime == 9_032, "è l'istante del buffer successivo")
     }
 }

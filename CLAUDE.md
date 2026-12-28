@@ -2,7 +2,7 @@
 
 App **macOS nativa** per preparare DJ set **in vinile**. Gabriel trova i brani su YouTube, li
 ascolta, decide dove attaccarli e come legano fra loro; questa app chiude quel ciclo in un unico
-posto: scarica l'audio da un link, lo analizza, lo archivia con metadati e foto dell'etichetta del
+posto: scarica l'audio da un link o lo copia da un file, lo analizza, lo archivia con metadati e foto dell'etichetta del
 vinile, e permette di costruire scalette provando le transizioni su due deck stile rekordbox, con
 cue point annotati e note di passaggio fra un pezzo e l'altro.
 
@@ -25,12 +25,20 @@ un task, quel file deve dire con precisione dove eravamo e qual è il passo succ
 
 Queste sono esclusioni volute. Non aggiungerle "perché sarebbe utile".
 
-- **Niente loop** (né auto-loop, né loop in/out).
+- **Loop: solo a battute, da 1 a 16** (1, 2, 4, 8, 16). Fino al 2026-12-28 non c'erano per
+  scelta; li ha chiesti Gabriel usando l'app, insieme a sync e master. Il confine è rimasto più in
+  là: niente loop in/out a mano, niente loop salvati. L'inizio passa dal quantize come i cue, la
+  lunghezza è sempre un numero intero di battute.
+- **Sync e master**: un deck comanda il tempo, l'altro lo segue. Il sync muove il **pitch**, dentro
+  lo stesso ±8%: se non basta lo dice e non aggancia, invece di allungare la corsa. È un aiuto per
+  provare in fretta se due pezzi legano, non un cambio di idea sul vinile.
 - **Niente keylock / time-stretch.** Il pitch è **solo varispeed**: velocità e tonalità legate,
   come su un giradischi reale. È il comportamento che serve per prevedere cosa succederà davvero
   sui piatti. Corsa del fader **±8%**, come un SL-1200: un range più largo darebbe un'idea
   sbagliata di quanto si potrà tirare il pezzo sul piatto vero.
-- **Solo YouTube** come sorgente. Niente import di file locali, niente altre piattaforme.
+- **Due sorgenti: un link di YouTube o un file audio dal disco** (il secondo dal 2026-12-28). Niente
+  altre piattaforme. Il file si **copia** in libreria e l'originale non si tocca; da lì in poi è un
+  brano come gli altri, ricerca della copertina su Discogs compresa.
 - **Nessun export** (né PDF, né testo, né copia dei file).
 - **Un solo device audio in uscita.** Niente preascolto in cuffia su device separato.
 - **Solo quattro campi di metadati**: titolo, artista, album — più le foto dell'etichetta. Niente
@@ -44,16 +52,18 @@ Queste sono esclusioni volute. Non aggiungerle "perché sarebbe utile".
 - **Il campo Album lo riempie Discogs**, dal 2026-09-06: scegliendo l'edizione nel foglio delle
   copertine si prende anche il titolo del disco, che è la seconda metà di ciò che si è appena
   scelto. Scelta a mano: si scrive sempre. Edizione unica applicata da sola: solo se il campo è
-  vuoto.
+  vuoto. Un **link incollato** — `/release/` o `/master/` — è una scelta a mano.
+- **La chiave armonica è un dato calcolato, come il BPM**, non un quinto campo di metadati: si
+  mostra in notazione Camelot («8A») e si corregge dall'ispettore. Niente suggerimenti di brani
+  compatibili: la colonna si ordina, e basta.
 - **Beatgrid a BPM costante** (offset del downbeat + BPM). Niente beatgrid a marker multipli.
-- **Quantize: solo i cue, e uno solo per tutta l'app.** Senza loop non c'è altro da
-  quantizzare. Risoluzione **1/1 o 1/2** (scelta di Gabriel del 2026-09-05, dal picker nel mixer;
+- **Quantize: cue e inizio dei loop, e uno solo per tutta l'app.** Risoluzione **1/1 o 1/2** (scelta di Gabriel del 2026-09-05, dal picker nel mixer;
   sotto la mezza battuta non serve, un sedicesimo a 128 BPM sono 117 ms). L'aggancio vale per
   **memorizzare** un hot cue, per **spostare il cue di lavoro** e anche per **saltare** a un hot
   cue — così un punto piazzato a mano prima che ci fosse la griglia atterra comunque in battuta.
   Non è invece un'azione *ritardata* alla battuta successiva come su alcuni lettori: il salto
   avviene subito, sul punto agganciato. Farlo aspettare vorrebbe dire programmare un evento dentro
-  il thread audio, e senza loop non ripaga.
+  il thread audio, e non ripaga.
 - **Niente memory cue.** Solo gli **8 hot cue**, ognuno con nome e nota. Deciso da Gabriel il
   2026-09-04 usando l'app, e **sostituisce il punto 2 di `PLAN.md`** che prevedeva anche memory
   cue illimitati. La colonna `hotcueSlot` resta annullabile — è così che `assignHotCue` libera uno
@@ -110,6 +120,38 @@ l'isolamento e il compilatore le mette in testa un controllo di esecutore che su
 `SIGTRAP` al primo buffer. Va costruito in un metodo `nonisolated` con la closure `@Sendable`
 (`DeckEngine.makeRenderBlock`). Non è un errore di compilazione né un avviso: si manifesta solo
 premendo play.
+
+**Il loop lo fa il render callback, il sync no.** Il salto dalla fine all'inizio deve cadere sul
+sample, quindi il wrap sta nel ciclo di render: si **sottrae la lunghezza** invece di tornare
+all'inizio, o la parte frazionaria persa a ogni giro diventerebbe deriva. Cinque millisecondi di
+dissolvenza coprono la giunta. Inizio e lunghezza arrivano dal main con un seqlock: sono due numeri e
+vanno letti insieme.
+
+Il sync invece è tutto sul main, ed è lecito perché non deve essere puntuale: `DeckSyncCoordinator`
+decide chi comanda e a che pitch va chi segue, `DeckEngine.alignPhase` misura lo sfasamento e chiede
+al callback uno **spostamento relativo**. Relativo e non un seek: un seek calcolato sul main arriva
+quando la testina è già andata avanti, cioè in ritardo di un buffer. Per la stessa ragione le due
+posizioni si confrontano allo stesso `mSampleTime` e non «adesso». **Dopo un nudge la fase non si
+corregge**: quello spostamento l'ha voluto la mano.
+
+**Il motore nasce a gain 1, il fader a metà.** Il predefinito di 0,5 è `DeckEngine.defaultGain` ma lo
+applica `DeckState.attach`: il motore resta neutro, così i test misurano il segnale e non un volume.
+
+**La chiave si rileva sullo spettro medio del brano, tolto il fondo.** Sommare lo spettro per nota
+sembra ovvio e mente: i bin della FFT sono spaziati in hertz, quindi in cima a ogni ottava ce n'è il
+doppio e il rumore da solo vota per La, Si♭ e Si. Con la prima versione un disco su quattro
+risultava in Si minore, e i test su accordi sintetici erano tutti verdi. L'ha trovato una prova che
+non chiede di sapere la risposta giusta: **un brano trasposto di k semitoni deve dare una chiave
+spostata di k**. È anche il modo di giudicare qualunque modifica futura a `KeyAnalyzer`.
+
+Le tracce analizzate prima che la chiave esistesse si completano da sole all'avvio, **solo con la
+chiave** (`TrackAnalyzer.analyzeKey`): rifare l'analisi intera riscriverebbe le griglie corrette a
+mano.
+
+**Un file dal disco sta nella colonna `youtubeID` come `file:<sha256>`.** Sembra una scorciatoia ed
+è il punto: quella colonna è unica e serve a non avere doppioni, e l'impronta del contenuto fa lo
+stesso mestiere — lo stesso mp3 rinominato si riconosce. Una colonna in più avrebbe voluto un secondo
+indice e due strade in ogni controllo.
 
 **Il rilevamento del tempo sbaglia l'ottava, e si corregge guardando in mezzo alle battute.**
 `TempoAnalyzer` misura il periodo per autocorrelazione della curva di onset, con somma armonica:
@@ -190,16 +232,16 @@ App/                 target app: SwiftUI, viste, view model
   Library/           tabella libreria, ispettore metadati
   Decks/             i due deck, waveform, trasporto
   Playlists/         editor playlist, drag & drop
-  Import/            pannello import URL, coda
+  Import/            pannello import: link o file, coda
 DJKit/               Swift package locale — tutta la logica testabile senza UI
   Sources/DJKit/
     Model/           Track, CuePoint, Playlist, PlaylistItem
     Persistence/     AppDatabase, Migrations, repository
-    Import/          ToolLocator, YtDlpRunner, MetadataParser, ImportQueue, ToolsUpdater
-    Discogs/         DiscogsClient, DiscogsQuery, DiscogsRelease, DiscogsToken
+    Import/          ToolLocator, YtDlpRunner, MetadataParser, LocalAudioFile, ImportQueue, ToolsUpdater
+    Discogs/         DiscogsClient, DiscogsQuery, DiscogsLink, DiscogsRelease, DiscogsToken
     Library/         LibraryFilter
-    Audio/           AudioGraph, DeckEngine, DecodedTrack
-    Analysis/        AudioDecoder, PeaksBuilder, TempoAnalyzer
+    Audio/           AudioGraph, DeckEngine, DeckSync, DecodedTrack
+    Analysis/        AudioDecoder, PeaksBuilder, TempoAnalyzer, KeyAnalyzer
     Storage/         LibraryPaths, PeaksFile
   Tests/DJKitTests/
 Resources/Tools/     sidecar bundled, NON versionati: ./Scripts/fetch-tools.sh
@@ -241,6 +283,10 @@ la compilazione: `touch Crate.app && killall Dock`.
 Questa è la libreria musicale di Gabriel: i file audio sono il risultato di download che possono
 richiedere minuti ciascuno. **Non cancellare né sovrascrivere nulla sotto questo percorso** per
 comodità di test — usa una directory temporanea.
+
+Per **provare l'app** senza toccarla: `Application Support` si risolve dalla home, quindi basta
+lanciare il binario con `CFFIXED_USER_HOME` puntato su una cartella che contiene una copia
+(`cp -Rc` su APFS è un clone, istantaneo). Le preferenze invece restano quelle vere.
 
 ## Comandi
 
@@ -296,6 +342,8 @@ Il **toolchain Metal non è incluso in Xcode** e va scaricato una volta, altrime
 ```bash
 xcodebuild -downloadComponent MetalToolchain
 ```
+
+«Una volta» **per versione di Xcode**: aggiornandolo il componente risulta di nuovo da installare.
 
 ## Convenzioni
 

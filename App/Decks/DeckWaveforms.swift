@@ -35,6 +35,7 @@ struct DeckWaveforms: View {
                 playheadSeconds: deck.playheadSeconds,
                 durationSeconds: deck.durationSeconds,
                 markers: deck.cueMarkers,
+                loop: deck.loop,
                 onSeek: {
                     model.focus(deck.slot)
                     deck.seek(toSeconds: $0)
@@ -59,6 +60,7 @@ struct DeckWaveforms: View {
                     visibleSeconds: deck.visibleSeconds,
                     markers: deck.cueMarkers,
                     beatgrid: deck.beatgrid,
+                    loop: deck.loop,
                     isRunning: deck.isPlaying,
                     livePosition: deck.livePositionProvider
                 )

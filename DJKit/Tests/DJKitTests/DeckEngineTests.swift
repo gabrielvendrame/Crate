@@ -551,4 +551,147 @@ struct DeckEngineTests {
             #expect(samples[index] == 0)
         }
     }
+
+    // MARK: - Loop
+
+    @Test("Il loop tiene la testina dentro, e saltare altrove lo spegne")
+    func loopHoldsAndSeekExits() throws {
+        let format = format()
+        let deck = DeckEngine(format: format)
+        let engine = try makeGraph(deck, format: format)
+        defer { engine.stop() }
+
+        deck.load(constant(0.3, frames: 44_100 * 4))
+        deck.seek(toSeconds: 1)
+        let loop = try #require(DeckLoop(startSeconds: 1, lengthSeconds: 0.05))
+        #expect(deck.setLoop(loop))
+        deck.play()
+        for _ in 0..<20 { _ = try render(engine, frames: 1024) }
+        #expect(loop.contains(deck.positionSeconds))
+
+        deck.seek(toSeconds: 1.02)
+        #expect(deck.loop == loop, "muoversi dentro il loop non lo spegne")
+        deck.seek(toSeconds: 3)
+        #expect(deck.loop == nil)
+        _ = try render(engine, frames: 1024)
+        #expect(deck.positionSeconds > 3)
+    }
+
+    @Test("Un loop che finirebbe oltre la traccia viene rifiutato")
+    func loopMustFit() throws {
+        let deck = DeckEngine(format: format())
+        #expect(!deck.setLoop(DeckLoop(startSeconds: 0, lengthSeconds: 1)), "deck vuoto")
+        deck.load(constant(0.3, frames: 44_100))
+        #expect(!deck.setLoop(DeckLoop(startSeconds: 0.8, lengthSeconds: 0.5)))
+        #expect(deck.loop == nil)
+        #expect(deck.setLoop(DeckLoop(startSeconds: 0.5, lengthSeconds: 0.5)))
+    }
+
+    @Test("Da fermi, accorciare il loop riporta la testina dentro")
+    func shrinkingLoopWhilePaused() {
+        let deck = DeckEngine(format: format())
+        deck.load(constant(0.3, frames: 44_100 * 4))
+        deck.setLoop(DeckLoop(startSeconds: 1, lengthSeconds: 2))
+        deck.seek(toSeconds: 2.6)
+        deck.setLoop(DeckLoop(startSeconds: 1, lengthSeconds: 0.5))
+        #expect(deck.loop != nil)
+        #expect(abs(deck.positionSeconds - 1.1) < 1e-6)
+    }
+
+    @Test("Il nudge non fa uscire dal loop")
+    func nudgeStaysInLoop() throws {
+        let deck = DeckEngine(format: format())
+        deck.load(constant(0.3, frames: 44_100 * 4))
+        let loop = try #require(DeckLoop(startSeconds: 1, lengthSeconds: 0.5))
+        deck.setLoop(loop)
+        deck.seek(toSeconds: 1.495)
+        deck.nudge(bySeconds: 0.01)
+        #expect(deck.loop == loop)
+        #expect(abs(deck.positionSeconds - 1.005) < 1e-6)
+    }
+
+    @Test("Caricare un'altra traccia spegne il loop")
+    func loadClearsLoop() {
+        let deck = DeckEngine(format: format())
+        deck.load(constant(0.3, frames: 44_100))
+        deck.setLoop(DeckLoop(startSeconds: 0, lengthSeconds: 0.5))
+        deck.load(constant(0.3, frames: 44_100))
+        #expect(deck.loop == nil)
+    }
+
+    // MARK: - Fase fra due deck
+
+    /// Due deck nello stesso engine, come nell'app.
+    private func makePair(
+        format: AVAudioFormat
+    ) throws -> (master: DeckEngine, follower: DeckEngine, engine: AVAudioEngine) {
+        let master = DeckEngine(format: format)
+        let engine = try makeGraph(master, format: format)
+        engine.stop()
+        let follower = DeckEngine(format: format)
+        engine.attach(follower.sourceNode)
+        engine.attach(follower.mixerNode)
+        engine.connect(follower.sourceNode, to: follower.mixerNode, format: format)
+        engine.connect(follower.mixerNode, to: engine.mainMixerNode, format: format)
+        try engine.start()
+        return (master, follower, engine)
+    }
+
+    /// Quanto dista, in secondi, la battuta di un deck da quella dell'altro **come si sentono**.
+    private func phaseError(
+        _ follower: DeckEngine, _ grid: Beatgrid, _ master: DeckEngine, _ masterGrid: Beatgrid
+    ) -> Double {
+        DeckSync.phaseShift(
+            of: .init(seconds: follower.positionSeconds, grid: grid, rate: follower.rate),
+            to: .init(seconds: master.positionSeconds, grid: masterGrid, rate: master.rate)
+        )
+    }
+
+    @Test("Agganciati i due deck, le battute restano insieme per tutta la durata")
+    func phaseAlignsAndHolds() throws {
+        let (master, follower, engine) = try makePair(format: format())
+        defer { engine.stop() }
+        let masterGrid = try #require(Beatgrid(bpm: 128, offsetSeconds: 0.13))
+        let grid = try #require(Beatgrid(bpm: 124.37, offsetSeconds: 0.41))
+
+        master.load(constant(0.2, frames: 44_100 * 30))
+        follower.load(constant(0.2, frames: 44_100 * 30))
+        master.pitchPercent = 1.5
+        master.play()
+        for _ in 0..<7 { _ = try render(engine, frames: 1024) }
+
+        let match = DeckSync.tempoMatch(
+            trackBPM: grid.bpm, masterBPM: masterGrid.bpm * master.rate, rangePercent: 8
+        )
+        guard case .pitch(let percent) = match else {
+            Issue.record("128 e 124 stanno dentro la corsa del fader")
+            return
+        }
+        follower.pitchPercent = percent
+        follower.play()
+        _ = try render(engine, frames: 1024)
+        #expect(abs(phaseError(follower, grid, master, masterGrid)) > 0.005, "si parte sfasati")
+
+        let shift = follower.alignPhase(grid: grid, to: master, masterGrid: masterGrid)
+        #expect(shift != nil)
+        _ = try render(engine, frames: 1024)
+        #expect(abs(phaseError(follower, grid, master, masterGrid)) < 1e-5)
+
+        for _ in 0..<900 { _ = try render(engine, frames: 1024) }
+        #expect(abs(phaseError(follower, grid, master, masterGrid)) < 1e-5, "venti secondi dopo")
+        #expect(follower.alignPhase(grid: grid, to: master, masterGrid: masterGrid) == 0,
+                "già in fase: non si tocca niente")
+    }
+
+    @Test("Con un deck fermo non c'è una fase da allineare")
+    func phaseNeedsBothPlaying() throws {
+        let (master, follower, engine) = try makePair(format: format())
+        defer { engine.stop() }
+        let grid = try #require(Beatgrid(bpm: 120, offsetSeconds: 0))
+        master.load(constant(0.2, frames: 44_100))
+        follower.load(constant(0.2, frames: 44_100))
+        master.play()
+        #expect(follower.alignPhase(grid: grid, to: master, masterGrid: grid) == nil)
+        #expect(follower.positionSeconds == 0)
+    }
 }

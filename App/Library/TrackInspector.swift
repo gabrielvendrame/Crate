@@ -78,7 +78,7 @@ struct TrackInspector: View {
                 }
                 .disabled(!model.hasDiscogsToken || model.isSearchingArtwork(for: track))
                 .help(model.hasDiscogsToken
-                    ? "Mostra le edizioni che Discogs conosce e scegline la copertina"
+                    ? "Scegli fra le edizioni che Discogs conosce, o incolla il link del disco"
                     : "Serve il token di Discogs: mettilo nelle impostazioni (⌘,)")
             }
 
@@ -105,9 +105,22 @@ struct TrackInspector: View {
                             .disabled(model.isAnalyzing(track) || track.audioFilename == nil)
                     }
                 }
+                // Il rilevatore scambia volentieri una tonalità con la sua relativa: chi ha orecchio,
+                // o la chiave scritta sulla copertina, la corregge qui.
+                Picker("Chiave", selection: keyBinding) {
+                    Text("non rilevata").tag(MusicalKey?.none)
+                    Divider()
+                    ForEach(MusicalKey.allCases, id: \.self) { key in
+                        Text("\(key.rawValue) · \(key.name)").tag(MusicalKey?.some(key))
+                    }
+                }
                 LabeledContent("Audio", value: "\(Int(track.sampleRate)) Hz · \(track.channelCount) canali")
-                LabeledContent("Origine") {
-                    Link("YouTube", destination: URL(string: track.youtubeURL) ?? URL(string: "https://youtube.com")!)
+                if track.isLocalFile {
+                    LabeledContent("Origine", value: "File dal disco")
+                } else {
+                    LabeledContent("Origine") {
+                        Link("YouTube", destination: URL(string: track.youtubeURL) ?? URL(string: "https://youtube.com")!)
+                    }
                 }
                 if let error = track.analysisError {
                     Text(error)
@@ -142,6 +155,10 @@ struct TrackInspector: View {
         .onChange(of: title) { scheduleSave() }
         .onChange(of: artist) { scheduleSave() }
         .onChange(of: album) { scheduleSave() }
+    }
+
+    private var keyBinding: Binding<MusicalKey?> {
+        Binding(get: { track.musicalKey }, set: { model.setKey($0, for: track) })
     }
 
     private func load() {

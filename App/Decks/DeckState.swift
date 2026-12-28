@@ -25,13 +25,40 @@ final class DeckState: Identifiable {
     nonisolated let slot: Slot
     nonisolated var id: String { slot.rawValue }
 
-    private(set) var track: Track?
+    /// Cosa è successo su questo deck che può interessare all'altro.
+    ///
+    /// Il deck non conosce il sync né sa se c'è un altro deck: racconta cosa è cambiato, e
+    /// `DeckSyncCoordinator` decide se la cosa lo riguarda.
+    enum Event {
+        case transportChanged
+        /// Il pitch l'ha mosso una mano, non il sync.
+        case pitchMovedByHand
+        /// Traccia o griglia diverse: cambiano sia il tempo sia dove cadono le battute.
+        case gridChanged
+        /// La testina è saltata altrove con un comando solo.
+        case jumped
+        /// La testina si sta spostando sotto il dito.
+        case scrubbed
+    }
+
+    @ObservationIgnored var onEvent: ((Event) -> Void)?
+
+    private(set) var track: Track? {
+        didSet {
+            guard track?.id != oldValue?.id || track?.beatgrid != oldValue?.beatgrid else { return }
+            onEvent?(.gridChanged)
+        }
+    }
     private(set) var peaks: Peaks?
     private(set) var isLoading = false
     private(set) var loadError: String?
     /// Perché il deck non può suonare: audio mancante, illeggibile, o device non disponibile.
     private(set) var playbackError: String?
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false {
+        didSet { if isPlaying != oldValue { onEvent?(.transportChanged) } }
+    }
+    /// Copia osservabile del loop in corso: la fonte è `DeckEngine`, come per il cue.
+    private(set) var loop: DeckLoop?
     /// Copia osservabile del cue di lavoro: la fonte è `DeckEngine`, qui serve perché le viste
     /// possano disegnarne il marker.
     private(set) var cueSeconds: Double = 0
@@ -65,6 +92,16 @@ final class DeckState: Identifiable {
         didSet { UserDefaults.standard.set(beatJumpSize.rawValue, forKey: Self.jumpSizeKey(slot)) }
     }
 
+    /// Quante battute dura il loop di questo deck. Per deck e ricordata, come `beatJumpSize` e per
+    /// lo stesso motivo.
+    private(set) var loopSize: LoopSize {
+        didSet { UserDefaults.standard.set(loopSize.rawValue, forKey: Self.loopSizeKey(slot)) }
+    }
+
+    private nonisolated static func loopSizeKey(_ slot: Slot) -> String {
+        "loopSize.\(slot.rawValue)"
+    }
+
     private nonisolated static func jumpSizeKey(_ slot: Slot) -> String {
         "beatJump.\(slot.rawValue)"
     }
@@ -73,7 +110,7 @@ final class DeckState: Identifiable {
     /// senza queste, muovere un fader non farebbe ridisegnare niente — è lo stesso motivo per cui
     /// esiste `isAudioReady`.
     private var storedPitchPercent: Double = 0
-    private var storedGain: Double = 1
+    private var storedGain: Double = DeckEngine.defaultGain
     private(set) var isBending = false
 
     private var engine: DeckEngine?
@@ -92,6 +129,9 @@ final class DeckState: Identifiable {
         // che serve più spesso; le altre taglie sono a un clic.
         beatJumpSize = (UserDefaults.standard.object(forKey: Self.jumpSizeKey(slot)) as? Int)
             .flatMap(BeatJumpSize.init(rawValue:)) ?? .sixteen
+        // Una misura: il loop con cui si comincia, da stringere o allargare.
+        loopSize = (UserDefaults.standard.object(forKey: Self.loopSizeKey(slot)) as? Int)
+            .flatMap(LoopSize.init(rawValue:)) ?? .four
     }
 
     /// Libreria e database. Separato da `attach(engine:)` di proposito: se l'uscita audio non si
@@ -104,6 +144,9 @@ final class DeckState: Identifiable {
     /// Collega il deck al suo nodo nel grafo audio.
     func attach(engine: DeckEngine) {
         self.engine = engine
+        // Il motore nasce neutro: dove stanno i fader lo decide chi li disegna.
+        engine.gain = storedGain
+        engine.pitchPercent = storedPitchPercent
     }
 
     var durationSeconds: Double {
@@ -203,13 +246,16 @@ final class DeckState: Identifiable {
         // destinazione; si lascia solo andare, perché da qui in poi il campo serve alla nuova.
         gridSaveTask = nil
         engine?.unload()
+        // Fermo **prima** di cambiare traccia: finché risulta in play questo deck può essere il
+        // master, e il tempo del pezzo nuovo trascinerebbe quello che sta suonando di là.
+        isPlaying = false
         self.track = track
         peaks = nil
         playheadSeconds = 0
         loadError = nil
         playbackError = nil
-        isPlaying = false
         cueSeconds = 0
+        loop = nil
         isAudioReady = false
         cuePoints = []
         isBending = false
@@ -288,13 +334,14 @@ final class DeckState: Identifiable {
     func clear() {
         stopTicker()
         engine?.unload()
+        isPlaying = false
         track = nil
         peaks = nil
         playheadSeconds = 0
         loadError = nil
         playbackError = nil
-        isPlaying = false
         cueSeconds = 0
+        loop = nil
         isAudioReady = false
         cuePoints = []
         isBending = false
@@ -329,10 +376,25 @@ final class DeckState: Identifiable {
     var pitchPercent: Double {
         get { storedPitchPercent }
         set {
-            let range = DeckEngine.pitchRangePercent
-            storedPitchPercent = min(max(-range, newValue), range)
-            engine?.pitchPercent = storedPitchPercent
+            followPitch(newValue)
+            onEvent?(.pitchMovedByHand)
         }
+    }
+
+    /// Lo stesso fader mosso dal sync: si vede andare al suo posto, ma non conta come una mano che
+    /// riprende il comando.
+    func followPitch(_ percent: Double) {
+        let range = DeckEngine.pitchRangePercent
+        storedPitchPercent = min(max(-range, percent), range)
+        engine?.pitchPercent = storedPitchPercent
+    }
+
+    /// Porta le battute di questo deck su quelle del master.
+    func alignPhase(to master: DeckState) {
+        guard let engine, let grid = beatgrid,
+              let masterEngine = master.engine, let masterGrid = master.beatgrid
+        else { return }
+        engine.alignPhase(grid: grid, to: masterEngine, masterGrid: masterGrid)
     }
 
     var gain: Double {
@@ -430,6 +492,7 @@ final class DeckState: Identifiable {
             seek(toSeconds: quantized(cue.positionSeconds))
             engine?.play()
             syncAfterTransport()
+            onEvent?(.jumped)
         } else {
             setHotCue(slot: slot, atSeconds: exactPlayheadSeconds)
         }
@@ -547,6 +610,10 @@ final class DeckState: Identifiable {
         // scrittura segue.
         track = updated
         applyQuantize()
+        // Un loop in corso è lungo un certo numero di battute, e le battute sono appena cambiate.
+        if loop != nil {
+            if grid == nil { exitLoop() } else { setLoopSize(loopSize) }
+        }
 
         // **Scrittura ritardata**, come i campi dell'ispettore. Trascinando la griglia sulla
         // waveform arrivano decine di aggiornamenti al secondo: una transazione per ciascuno
@@ -613,6 +680,9 @@ final class DeckState: Identifiable {
         let clamped = min(max(0, seconds), max(0, durationSeconds))
         playheadSeconds = clamped
         engine?.seek(toSeconds: clamped)
+        // Uscendo dal loop il motore lo spegne: qui si ricopia, o resterebbe disegnato.
+        loop = engine?.loop
+        onEvent?(.scrubbed)
     }
 
     /// Il salto di battute ha senso solo con una griglia: senza, «otto battute» non vuol dire
@@ -634,11 +704,74 @@ final class DeckState: Identifiable {
                 snappingTo: isQuantizeEnabled ? quantizeResolution : nil
             )
         )
+        onEvent?(.jumped)
     }
 
     /// Un colpo dei due tasti di salto, della taglia scelta per questo deck.
     func jump(forward: Bool) {
         jump(beats: forward ? beatJumpSize.beats : -beatJumpSize.beats)
+    }
+
+    // MARK: - Loop
+
+    /// Come il salto: «quattro battute» senza griglia non vuol dire niente. E serve l'audio, perché
+    /// il loop lo fa il motore.
+    var canLoop: Bool { hasBeatgrid && isAudioReady }
+
+    /// Accende un loop della taglia scelta da dove si è, o spegne quello in corso.
+    ///
+    /// L'inizio si aggancia alla griglia se il quantize è acceso, come i cue; la lunghezza è un
+    /// numero intero di battute in ogni caso.
+    func toggleLoop() {
+        guard let engine, canLoop, let beatgrid else { return }
+        if engine.loop != nil {
+            exitLoop()
+            return
+        }
+        // Verso la fine del brano la taglia scelta può non starci: si scende alla più lunga che ci
+        // sta, invece di premere un tasto che non fa niente.
+        var size: LoopSize? = loopSize
+        while let candidate = size {
+            let wanted = beatgrid.loop(
+                of: candidate,
+                fromSeconds: exactPlayheadSeconds,
+                snappingTo: isQuantizeEnabled ? quantizeResolution : nil
+            )
+            if let wanted, engine.setLoop(wanted) {
+                loop = wanted
+                if candidate != loopSize { loopSize = candidate }
+                return
+            }
+            size = candidate.halved
+        }
+    }
+
+    private func exitLoop() {
+        engine?.setLoop(nil)
+        loop = nil
+    }
+
+    /// Cambia la taglia. Con un loop in corso lo ridimensiona al volo tenendo fermo l'inizio: è il
+    /// gesto di stringere da 4 a 2 a 1 prima del cambio.
+    func setLoopSize(_ size: LoopSize) {
+        guard let engine, let current = engine.loop, let beatgrid else {
+            loopSize = size
+            return
+        }
+        let resized = DeckLoop(
+            startSeconds: current.startSeconds,
+            lengthSeconds: Double(size.beats) * beatgrid.beatDuration
+        )
+        // Allungandolo oltre la fine del brano non ci sta: resta com'è, taglia compresa.
+        guard let resized, engine.setLoop(resized) else { return }
+        loopSize = size
+        loop = resized
+        playheadSeconds = engine.positionSeconds
+    }
+
+    func resizeLoop(longer: Bool) {
+        guard let size = longer ? loopSize.doubled : loopSize.halved else { return }
+        setLoopSize(size)
     }
 
     func zoom(byFactor factor: Double) {
@@ -675,6 +808,7 @@ final class DeckState: Identifiable {
         isPlaying = engine.isPlaying
         playheadSeconds = engine.positionSeconds
         cueSeconds = engine.cueSeconds
+        loop = engine.loop
         isAudioReady = engine.hasTrack
         playbackError = engine.lastError
         if isPlaying { startTicker() }

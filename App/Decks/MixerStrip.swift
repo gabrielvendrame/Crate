@@ -60,7 +60,7 @@ struct MixerStrip: View {
             }
             .toggleStyle(.button)
             .controlSize(.small)
-            .help("I cue si agganciano alla battuta più vicina della griglia, invece di cadere dove capita")
+            .help("I cue e i loop si agganciano alla battuta più vicina della griglia, invece di cadere dove capita")
 
             Picker("", selection: $model.quantizeResolution) {
                 ForEach(QuantizeResolution.allCases, id: \.self) { resolution in
@@ -82,9 +82,9 @@ struct MixerStrip: View {
             Text(label)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HorizontalFader(value: $deck.gain, resetValue: 1)
+            HorizontalFader(value: $deck.gain, resetValue: DeckEngine.defaultGain)
                 .frame(minWidth: 48, maxWidth: 84)
-                .help("Volume del deck · doppio clic per riportarlo al massimo")
+                .help("Volume del deck · doppio clic per riportarlo a metà")
         }
     }
 }

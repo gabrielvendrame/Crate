@@ -103,9 +103,15 @@ private struct DeckStrip: View {
 
     private var identity: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("DECK \(deck.slot.rawValue)")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            HStack(spacing: 4) {
+                Text("DECK \(deck.slot.rawValue)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(isFocused ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer(minLength: 0)
+                DeckSyncButtons(deck: deck)
+            }
 
             Text(deck.track?.displayName ?? "Vuoto")
                 .font(.callout.weight(.medium))
@@ -138,6 +144,12 @@ private struct DeckStrip: View {
                     .foregroundStyle(.orange)
                     .lineLimit(2)
                     .help(error)
+            } else if let problem = model.sync.problem(for: deck) {
+                Text(problem)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .help(problem)
             }
         }
         .frame(width: isNarrow ? 118 : 150, alignment: .leading)

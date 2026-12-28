@@ -39,6 +39,11 @@ enum WaveformPalette {
     static let cueRGB = SIMD3<Double>(0.92, 0.96, 1.0)
     static let cue = Color(red: cueRGB.x, green: cueRGB.y, blue: cueRGB.z)
 
+    /// Il tratto in loop. Turchese acceso: non è una delle tre bande, non è il rosso della testina
+    /// né il bianco del cue. **La stessa terna sta in `Waveform.metal` come `kLoopColor`.**
+    static let loopRGB = SIMD3<Double>(0.20, 0.95, 0.80)
+    static let loop = Color(red: loopRGB.x, green: loopRGB.y, blue: loopRGB.z)
+
     /// Mescola le tre tinte in proporzione ai livelli di banda.
     ///
     /// Dopo la miscela la luminosità viene riportata al massimo: l'altezza della colonna dice già

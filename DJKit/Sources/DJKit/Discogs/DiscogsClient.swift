@@ -4,6 +4,9 @@ public enum DiscogsError: LocalizedError {
     case missingToken
     case invalidToken
     case rateLimited
+    case notFound
+    case unsupportedLink
+    case noCover
     case httpStatus(Int)
     case transport(String)
     case malformedResponse
@@ -11,11 +14,17 @@ public enum DiscogsError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingToken:
-            "Manca il token di Discogs: incollalo in «Aggiungi da YouTube → Discogs»."
+            "Manca il token di Discogs: mettilo nelle impostazioni (⌘,)."
         case .invalidToken:
             "Discogs ha rifiutato il token: controlla di averlo copiato per intero."
         case .rateLimited:
             "Discogs ha messo un limite alle richieste: riprova fra un minuto."
+        case .notFound:
+            "Su Discogs quel disco non c'è: controlla di aver copiato il link per intero."
+        case .unsupportedLink:
+            "Non è la pagina di un disco: serve un link di Discogs con dentro /release/ o /master/."
+        case .noCover:
+            "Quella pagina di Discogs non ha una copertina: prova con un'altra edizione dello stesso disco."
         case .httpStatus(let code):
             "Discogs ha risposto \(code)."
         case .transport(let detail):
@@ -26,7 +35,8 @@ public enum DiscogsError: LocalizedError {
     }
 }
 
-/// Il minimo che serve delle API di Discogs: cercare edizioni e scaricarne la copertina.
+/// Il minimo che serve delle API di Discogs: cercare edizioni, leggerne una dal suo link e scaricarne
+/// la copertina.
 ///
 /// **Richiede un token personale**, ed è il motivo per cui il confine «nessun account» di
 /// `CLAUDE.md` si è spostato: senza autenticazione Discogs non restituisce gli URL delle immagini,
@@ -35,7 +45,8 @@ public enum DiscogsError: LocalizedError {
 public struct DiscogsClient: Sendable {
     /// Discogs chiede uno User-Agent che identifichi l'applicazione, e rifiuta quelli generici.
     static let userAgent = "Crate/1.0 (+local vinyl set preparation tool)"
-    static let searchEndpoint = URL(string: "https://api.discogs.com/database/search")!
+    static let endpoint = URL(string: "https://api.discogs.com")!
+    static let searchEndpoint = endpoint.appending(path: "database/search")
 
     private let token: String
     private let session: URLSession
@@ -79,6 +90,26 @@ public struct DiscogsClient: Sendable {
         return try Self.decodeSearch(data)
     }
 
+    /// Il disco di un link incollato a mano: un'edizione precisa o un master.
+    ///
+    /// Un master può non avere immagini sue; in quel caso la copertina è quella della sua edizione
+    /// principale, che è ciò che Discogs stesso mostra sulla pagina.
+    public func release(for link: DiscogsLink) async throws -> DiscogsRelease {
+        let page = try await Self.decodePage(get(Self.url(for: link)))
+        guard page.release.coverURL == nil, case .master = link, let main = page.mainReleaseID else {
+            return page.release
+        }
+        let fallback = try await Self.decodePage(get(Self.url(for: .release(main))))
+        return page.release.withImages(of: fallback.release)
+    }
+
+    static func url(for link: DiscogsLink) -> URL {
+        switch link {
+        case .release(let id): endpoint.appending(path: "releases/\(id)")
+        case .master(let id): endpoint.appending(path: "masters/\(id)")
+        }
+    }
+
     /// Scarica un'immagine di copertina.
     ///
     /// Passa dallo stesso client e con le stesse intestazioni: le immagini di Discogs stanno su un
@@ -105,6 +136,7 @@ public struct DiscogsClient: Sendable {
         switch http.statusCode {
         case 200..<300: return data
         case 401, 403: throw DiscogsError.invalidToken
+        case 404: throw DiscogsError.notFound
         case 429: throw DiscogsError.rateLimited
         default: throw DiscogsError.httpStatus(http.statusCode)
         }
@@ -157,6 +189,89 @@ public struct DiscogsClient: Sendable {
                 coverURL: Self.url(result.coverImage)
             )
         }
+    }
+
+    /// La pagina di un disco. Release e master hanno la stessa forma per ciò che serve qui; il master
+    /// non ha etichetta, formato e paese — sono cose dell'edizione.
+    static func decodePage(_ data: Data) throws -> (release: DiscogsRelease, mainReleaseID: Int?) {
+        struct Payload: Decodable {
+            struct Artist: Decodable {
+                let name: String
+                let anv: String?
+                let join: String?
+            }
+            struct Label: Decodable {
+                let name: String
+                let catno: String?
+            }
+            struct Format: Decodable {
+                let name: String
+                let descriptions: [String]?
+            }
+            struct Image: Decodable {
+                let type: String?
+                let uri: String?
+                let uri150: String?
+            }
+            let id: Int
+            let title: String
+            let artists: [Artist]?
+            let year: Int?
+            let country: String?
+            let labels: [Label]?
+            let formats: [Format]?
+            let images: [Image]?
+            let mainRelease: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case id, title, artists, year, country, labels, formats, images
+                case mainRelease = "main_release"
+            }
+        }
+
+        let payload: Payload
+        do {
+            payload = try JSONDecoder().decode(Payload.self, from: data)
+        } catch {
+            throw DiscogsError.malformedResponse
+        }
+
+        let artist = Self.artistCredit(
+            (payload.artists ?? []).map { ($0.anv.flatMap { $0.isEmpty ? nil : $0 } ?? $0.name, $0.join ?? "") }
+        )
+        let images = payload.images ?? []
+        let cover = images.first { $0.type == "primary" } ?? images.first
+        let release = DiscogsRelease(
+            id: payload.id,
+            // La stessa forma dei risultati di ricerca, «Artista - Titolo»: è da lì che
+            // `albumTitle` sa togliere l'artista.
+            title: artist.isEmpty ? payload.title : "\(artist) - \(payload.title)",
+            year: payload.year.flatMap { $0 > 0 ? String($0) : nil },
+            label: payload.labels?.first?.name,
+            catalogNumber: payload.labels?.first?.catno,
+            formats: (payload.formats ?? []).flatMap { [$0.name] + ($0.descriptions ?? []) },
+            country: payload.country,
+            thumbnailURL: Self.url(cover?.uri150),
+            coverURL: Self.url(cover?.uri)
+        )
+        return (release, payload.mainRelease)
+    }
+
+    /// «Paul Johnson», «Armand Van Helden & Common», «Foo, Bar»: i nomi con ciò che li lega.
+    ///
+    /// Discogs numera gli omonimi — «Alkemy (2)» — per distinguerli nel suo catalogo: fuori di lì il
+    /// numero non è parte del nome.
+    static func artistCredit(_ artists: [(name: String, join: String)]) -> String {
+        var credit = ""
+        for (index, artist) in artists.enumerated() {
+            credit += artist.name.replacingOccurrences(
+                of: #"\s*\(\d+\)$"#, with: "", options: .regularExpression
+            )
+            guard index < artists.count - 1 else { break }
+            let join = artist.join.trimmingCharacters(in: .whitespaces)
+            credit += join.isEmpty || join == "," ? ", " : " \(join) "
+        }
+        return credit
     }
 
     private static func url(_ value: String?) -> URL? {

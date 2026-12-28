@@ -178,7 +178,7 @@ struct LibraryView: View {
             .width(28)
 
             TableColumn("Titolo", value: \.title) { track in
-                Text(track.title.isEmpty ? track.youtubeID : track.title)
+                Text(track.title.isEmpty ? track.displayName : track.title)
             }
             TableColumn("Artista", value: \.artist)
             TableColumn("Album", value: \.album)
@@ -200,6 +200,17 @@ struct LibraryView: View {
                     .foregroundStyle(track.bpm == nil ? .secondary : .primary)
             }
             .width(60)
+
+            // Si ordina, a differenza del BPM: mettere in fila le chiavi è il modo di vedere quali
+            // dischi legano — quelli vicini in lista sono vicini sulla ruota.
+            TableColumn("Chiave", sortUsing: KeyPathComparator(\Track.musicalKey)) { track in
+                Text(track.musicalKey?.rawValue ?? "—")
+                    .monospacedDigit()
+                    .foregroundStyle(track.musicalKey == nil ? .secondary : .primary)
+                    .help(track.musicalKey?.name ?? "Tonalità non rilevata")
+            }
+            // Più larga del dato: ordinando, l'intestazione deve far posto anche alla freccia.
+            .width(74)
 
             TableColumn("Durata") { track in
                 Text(Timecode.short(track.durationSeconds))
@@ -415,9 +426,9 @@ private struct EmptyLibraryView: View {
         ContentUnavailableView {
             Label("Libreria vuota", systemImage: "music.note")
         } description: {
-            Text("Incolla un link di YouTube per aggiungere il primo brano.")
+            Text("Incolla un link di YouTube o scegli un file audio per aggiungere il primo brano.")
         } actions: {
-            Button("Aggiungi da YouTube", action: onImport)
+            Button("Aggiungi un brano", action: onImport)
                 .buttonStyle(.borderedProminent)
         }
     }

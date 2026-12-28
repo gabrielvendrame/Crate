@@ -18,6 +18,8 @@ struct WaveformOverviewView: View {
     /// posizione e durata, quindi non c'è niente da tenere in sincrono con l'audio — e questo
     /// permette di scriverci sopra il numero dello slot, che uno shader non saprebbe disegnare.
     let markers: [CueMarker]
+    /// Il loop in corso, evidenziato come nella vista zoomata.
+    let loop: DeckLoop?
     let onSeek: (Double) -> Void
 
     var body: some View {
@@ -25,6 +27,15 @@ struct WaveformOverviewView: View {
             ZStack(alignment: .topLeading) {
                 Canvas(rendersAsynchronously: true) { context, size in
                     draw(context: context, size: size, peaks: peaks)
+                }
+
+                if durationSeconds > 0, let loop {
+                    Rectangle()
+                        .fill(WaveformPalette.loop.opacity(0.35))
+                        // Un loop da una battuta su un brano di sei minuti è mezzo punto: sotto i
+                        // tre non si vedrebbe che c'è.
+                        .frame(width: max(3, geometry.size.width * loop.lengthSeconds / durationSeconds))
+                        .offset(x: geometry.size.width * loop.startSeconds / durationSeconds)
                 }
 
                 if durationSeconds > 0 {

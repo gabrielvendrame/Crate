@@ -66,11 +66,12 @@ public struct TrackRepository: Sendable {
     ///
     /// Il tempo si scrive **solo se è stato rilevato**: su un pezzo che non ha una pulsazione
     /// riconoscibile l'analisi torna senza BPM, e in quel caso una griglia messa a mano in
-    /// precedenza deve restare dov'è invece di essere azzerata.
+    /// precedenza deve restare dov'è invece di essere azzerata. Lo stesso vale per la tonalità.
     public func updateAnalysis(
         trackID: String,
         peaksFilename: String?,
-        tempo: TempoEstimate?
+        tempo: TempoEstimate?,
+        key: MusicalKey?
     ) async throws {
         try await database.writer.write { db in
             try db.execute(
@@ -81,6 +82,12 @@ public struct TrackRepository: Sendable {
                     """,
                 arguments: [peaksFilename, AnalysisState.ready.rawValue, trackID]
             )
+            if let key {
+                try db.execute(
+                    sql: "UPDATE track SET musicalKey = ? WHERE id = ?",
+                    arguments: [key, trackID]
+                )
+            }
             guard let tempo else { return }
             try db.execute(
                 sql: "UPDATE track SET bpm = ?, beatgridOffsetSeconds = ? WHERE id = ?",
@@ -102,6 +109,27 @@ public struct TrackRepository: Sendable {
             try db.execute(
                 sql: "UPDATE track SET bpm = ?, beatgridOffsetSeconds = ? WHERE id = ?",
                 arguments: [bpm, beatgridOffsetSeconds, trackID]
+            )
+        }
+    }
+
+    /// Scrive la tonalità e nient'altro. `nil` la toglie.
+    public func updateKey(trackID: String, key: MusicalKey?) async throws {
+        try await database.writer.write { db in
+            try db.execute(
+                sql: "UPDATE track SET musicalKey = ? WHERE id = ?",
+                arguments: [key, trackID]
+            )
+        }
+    }
+
+    /// Come `updateKey`, ma solo se la casella è ancora vuota: la usa il completamento in
+    /// sottofondo, che non deve scavalcare una tonalità scelta a mano mentre lui lavorava.
+    public func fillKey(trackID: String, key: MusicalKey) async throws {
+        try await database.writer.write { db in
+            try db.execute(
+                sql: "UPDATE track SET musicalKey = ? WHERE id = ? AND musicalKey IS NULL",
+                arguments: [key, trackID]
             )
         }
     }

@@ -30,6 +30,10 @@ final class DeckKeyMonitor {
         case beatgrid
         case zoom(closer: Bool)
         case beatJump(forward: Bool)
+        case toggleLoop
+        case resizeLoop(longer: Bool)
+        case toggleSync
+        case makeMaster
     }
 
     /// In che momento della pressione siamo.
@@ -68,6 +72,12 @@ final class DeckKeyMonitor {
         // tabelle, né due lettere, che di posizione ne cambiano.
         ",": .beatJump(forward: false),
         ".": .beatJump(forward: true),
+        // Tre tasti in fila sotto la mano destra: stringe, allarga, accende e spegne.
+        "j": .resizeLoop(longer: false),
+        "k": .resizeLoop(longer: true),
+        "l": .toggleLoop,
+        "s": .toggleSync,
+        "m": .makeMaster,
     ]
 
     /// Quali azioni hanno bisogno anche del rilascio e della pressione tenuta.

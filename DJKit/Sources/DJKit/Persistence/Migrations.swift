@@ -111,6 +111,14 @@ enum Migrations {
             try db.create(indexOn: "trackTag", columns: ["tagID"])
         }
 
+        // La chiave armonica, chiesta da Gabriel il 2026-12-28. Annullabile: le tracce che ci sono
+        // già la ricevono da un'analisi a parte, che non tocca né waveform né griglia.
+        migrator.registerMigration("v3-key") { db in
+            try db.alter(table: "track") { t in
+                t.add(column: "musicalKey", .text)
+            }
+        }
+
         return migrator
     }
 }

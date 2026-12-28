@@ -356,11 +356,44 @@ Cinque cose viste usando l'app, tutte chiuse.
   selezionata, quindi non aveva niente da aprire e restava a non fare nulla. Sparisce dalla
   toolbar, e ⌥⌘I è disabilitato
 
+## M10 — Chiesto da Gabriel il 2026-12-28 · **done**
+
+Tre di queste richieste **spostano confini scritti in `CLAUDE.md`** (niente loop, solo YouTube,
+quattro campi): li ha spostati Gabriel, e i confini sono riscritti là.
+
+- [x] `done` — Motore: gain a metà di default, loop da 1 a 16 battute, sync e master. Misurato
+  sull'uscita audio vera (48 kHz): 17 ms corretti all'avvio, poi **0,000 ms** per 9 secondi e per
+  altri 9 col master in loop; 400 letture della testina, nessuna fuori dal loop
+- [x] `done` — Interfaccia dei deck: SYNC, MASTER, comandi del loop, loop sulle waveform, tasti
+  `L` `J` `K` `S` `M`. Provati nell'app nelle due disposizioni: chi segue va dietro al pitch del
+  master, un tocco al suo pitch lo sgancia, mettendo in pausa il master il comando passa all'altro,
+  e un 109,9 contro un 125 dice «servirebbe +13,9%, il piatto arriva a ±8%». Le altezze minime
+  della fascia sono ora **348** impilati e **209** affiancati, rimisurate
+- [x] `done` — Chiave armonica (Camelot): analisi, migrazione `v3-key`, colonna ordinabile sulla
+  ruota (2 prima di 10), correzione a mano, chiave anche nelle scalette. Sui 52 brani: 49 risposte,
+  trasposizioni giuste circa nove volte su dieci. Senza chiave: Poppa Jim Got Married, Mam, DANCIN
+- [x] `done` — Import di un file audio dal disco, con copertina da Discogs. mp3 CBR, VBR e senza
+  intestazione Xing; un doppione si riconosce anche col nome cambiato. **Trovato provando**: certi
+  FLAC si aprono e poi non si leggono, ed entravano in libreria in errore — ora
+  `AudioConverter.isNativelyDecodable` ne legge un pezzo, e quelli passano da ALAC
+- [x] `done` — Copertina da un link di Discogs incollato: `release/452821` e `master/90947` provati
+  con le API vere. Senza risultati il foglio si apre lo stesso, col solo campo. **Trovato
+  provando**: con più scelte in coda il link del disco di prima restava nel foglio del successivo
+- [x] `done` — Toolchain Metal: l'aggiornamento a Xcode 27.3 l'aveva tolto, reinstallato
+- [x] `done` — Cartella del progetto rinominata in `Crate`; **214 test su 214 verdi** e render
+  callback verificato dal nuovo percorso; Release installata in `/Applications`, avviata su una
+  copia della libreria, e `Crate.zip` rifatto
+
+**Non provato**: trascinare un file audio sul foglio di import (il drag dal Finder non si è
+pilotato; il pulsante sì), e i fader col mouse, per la solita ragione dei `DragGesture`.
+
 ## Ripartenza a freddo
 
-**Stato:** da M0 a M7 chiuse: **l'app è finita rispetto al piano originale**, e M8 raccoglie tre
-richieste nuove di Gabriel (salto di battute, tag, riconoscimento del disco dalla videocamera) —
-nessuna iniziata, tutte descritte sopra. **Il motore audio c'è e suona, e le scalette si costruiscono.** L'import da
+**Stato:** da M0 a M10 chiuse. Da M10: **sync e master** fra i deck, **loop** da 1 a 16 battute,
+gain a metà di default, **chiave armonica** in colonna, import di **file audio** dal disco, copertina
+da un **link di Discogs** incollato. I dettagli e i difetti trovati provando sono qui sopra.
+
+Quello che c'era già. **Il motore audio c'è e suona, e le scalette si costruiscono.** L'import da
 YouTube funziona end-to-end ed è stato **provato da Gabriel dall'interfaccia**. L'analisi calcola i
 peaks a fine import e le due waveform si disegnano su entrambi i deck, colorate per bande.
 Caricando una traccia su un deck l'audio viene decodificato in RAM e il tasto play la fa suonare;
@@ -410,9 +443,9 @@ non solo in rendering offline. Restano da ascoltare con attenzione: che scrub e 
 schiocchi, e che l'anteprima del CUE tenuto premuto attacchi e stacchi pulita.
 
 ```bash
-cd /Users/gabriel/Desktop/youtube-playlist-creator-dj
+cd /Users/gabriel/Desktop/Crate
 ./Scripts/fetch-tools.sh                       # solo se Resources/Tools/ è vuota
-swift test --package-path DJKit                # 125 test, ~1 s
+swift test --package-path DJKit                # 214 test, ~10 s
 xcodegen generate && xcodebuild -project Crate.xcodeproj -scheme Crate build
 ```
 
@@ -462,14 +495,21 @@ esempio `until [ "$(sqlite3 … )" = "0" ]; do sleep 5; done` in background.
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-**Come lanciare l'app che si è appena compilata.** Il prodotto sta nel DerivedData standard e il
-percorso non cambia. Il bundle identifier è unico, quindi `open` da solo non basta: se una copia
+**Come lanciare l'app che si è appena compilata.** Il prodotto sta nel DerivedData standard, in una
+cartella il cui nome **dipende dal percorso del progetto**: rinominandola cambia, quindi si chiede a
+`xcodebuild` invece di scriverla. Il bundle identifier è unico, quindi `open` da solo non basta: se una copia
 vecchia è ancora in esecuzione, macOS porta in primo piano quella.
 
 ```bash
 osascript -e 'quit app "Crate"'; osascript -e 'delay 2'
-open ~/Library/Developer/Xcode/DerivedData/Crate-ccwemjglglgepydupulkiluzdkvq/Build/Products/Debug/Crate.app
+open "$(xcodebuild -project Crate.xcodeproj -scheme Crate -showBuildSettings 2>/dev/null \
+  | awk '/ BUILT_PRODUCTS_DIR/ {print $3}')/Crate.app"
 ```
+
+**Per provarla senza toccare la libreria vera** si lancia il binario con `CFFIXED_USER_HOME` su una
+copia (vedi `CLAUDE.md`). Le preferenze restano però quelle vere: salvarle prima con
+`defaults export com.gabrielvendrame.crate`. I tasti nudi arrivano all'app solo se è davanti e solo
+con eventi HID (`ui-key`): mandati al processo con `postToPid` il monitor non li prende.
 
 **Traccia di prova** fornita da Gabriel: `https://www.youtube.com/watch?v=wqf-xIyf5y4` —
 "FrescoEdits - Jom", 5:45, m4a AAC 129k, 44,1 kHz stereo. Il link originale portava dietro
@@ -479,9 +519,7 @@ open ~/Library/Developer/Xcode/DerivedData/Crate-ccwemjglglgepydupulkiluzdkvq/Bu
 recuperano dal menu **Deck → Analizza le tracce mancanti**, o una alla volta con ⌥⌘R. Waveform e
 tempo escono dalla stessa passata, perché condividono la decodifica, che è la parte cara.
 
-**Il progetto è sotto git** (branch `main`, nessun remote), con tre commit: l'impianto con
-l'import da YouTube, *«Waveform, deck audio con CUE e hot cue, editor delle scalette»* che chiude
-M3, M4 e M5, e la ripartenza a freddo aggiornata.
+**Il progetto è sotto git**, branch `main`, con `origin` su GitHub. Un commit per milestone.
 
 ## Correzioni dopo la prova di Gabriel (2026-09-05)
 
@@ -513,7 +551,7 @@ M3, M4 e M5, e la ripartenza a freddo aggiornata.
 
 ## Prossimo passo
 
-**Non c'è niente in coda.** M8.1, M8.2 e M9 sono chiuse; M8.3 — il riconoscimento del disco dalla
+**Non c'è niente in coda.** M8.1, M8.2, M9 e M10 sono chiuse; M8.3 — il riconoscimento del disco dalla
 videocamera — è **scartato da Gabriel il 2026-09-06** e non va rimesso in discussione.
 
 Da far provare a Gabriel, che è la parte non automatizzabile: se la **spinta del nudge** adesso
@@ -523,6 +561,8 @@ che vale sempre 10 ms esatti, ma è una cosa che si giudica in fase con l'altro 
 
 **Da far provare a Gabriel**, che è la parte non automatizzabile:
 
+0. **Da M10, a orecchio**: due pezzi in sync con le griglie giuste, e la giunta di un loop su una
+   cassa forte. I numeri tornano; se la dissolvenza di 5 ms si senta, lo dice solo l'ascolto.
 1. **Il primo scatto dell'etichetta**: macOS chiede il consenso alla fotocamera al primo tentativo,
    e con Continuity l'iPhone va sbloccato e vicino perché compaia nell'elenco. Mai provato.
 2. **I BPM sulle sue tracce**: se qualcuno è un'ottava sopra o sotto, ÷2 e ×2 lo raddrizzano. La
